@@ -37,7 +37,7 @@
 		"@types/node": "26.6.11",
 		"breakage": "workspace:*",
 		"breakage-supervisor": "npm:breakage@0.8.2",
-		"cspell": "10.6.0",
+		"cspell": "10.7.0",
 		"dprint": "0.66.1",
 		"dprint-plugin-yaml": "0.6.0",
 		"knip": "6.50.0",
