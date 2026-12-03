@@ -234,8 +234,8 @@ importers:
         specifier: 0.6.0
         version: 0.6.0
       knip:
-        specifier: 6.49.0
-        version: 6.49.0(@clack/prompts@1.8.1)
+        specifier: 6.50.0
+        version: 6.50.0(@clack/prompts@1.8.1)
       turbo:
         specifier: 2.11.13
         version: 2.11.13
@@ -2091,6 +2091,10 @@ packages:
     resolution: {integrity: sha512-1pgFdhK3J2LeM+dVf2Pd424yHx2ou338lC0ErNP2hPx4j8eW1Sp0XqSjNxtk6Tc4Kr5wlWtSvz8cn2yb7/SG/w==}
     engines: {node: '>=20'}
 
+  globster@1.0.0:
+    resolution: {integrity: sha512-APS1ERVB06jZGI7HCr323vfva/KBXaZSPruNagnawp6UnKyGR823oVCRDAwETTHd7EI73outBLz2WNfUdS15+Q==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+
   human-id@4.2.2:
     resolution: {integrity: sha512-Z+8unD6em/MJwyrkWQ2M3wygRGI1+MztbutiNwk1DCuEPXOZRWGjtcMPZYP1exY9iNZMhd7ZOSMQSo9WYtiQRw==}
     hasBin: true
@@ -2123,8 +2127,8 @@ packages:
   jsonc-parser@3.3.1:
     resolution: {integrity: sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ==}
 
-  knip@6.49.0:
-    resolution: {integrity: sha512-8Gf4R0xcJx1NdNKfr6gOGgSVBE1flB+KHPKPybDTKJ/hPtnswxyFE7Zpsk71kBvzAKReezakbe3DbQ0qAT4vzA==}
+  knip@6.50.0:
+    resolution: {integrity: sha512-Z7bBHdRKZoj/mXV7SRbvnoy8A/81z5GpJihjGX9r1OfUJw/LQv+E9PlQ7qkSrWIZ0DDnc87S9OvmsJQ2BxFGOg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
 
@@ -3843,6 +3847,10 @@ snapshots:
     dependencies:
       ini: 6.0.0
 
+  globster@1.0.0:
+    dependencies:
+      picomatch: 4.0.7
+
   human-id@4.2.2: {}
 
   import-fresh@4.0.1: {}
@@ -3861,17 +3869,17 @@ snapshots:
 
   jsonc-parser@3.3.1: {}
 
-  knip@6.49.0(@clack/prompts@1.8.1):
+  knip@6.50.0(@clack/prompts@1.8.1):
     dependencies:
       formatly: 0.12.3(@clack/prompts@1.8.1)
       get-tsconfig: 4.14.3
+      globster: 1.0.0
       jiti: 2.7.0
       oxc-parser: 0.160.0
       oxc-resolver: 11.24.2
       picomatch: 4.0.7
       smol-toml: 1.9.1
       strip-json-comments: 5.0.3
-      tinyglobby: 0.2.17
       unbash: 6.0.5
       yaml: 2.9.1
     transitivePeerDependencies:
