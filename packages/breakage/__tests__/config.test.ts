@@ -234,7 +234,7 @@ it.each([false, true])(
 		writeOptions({ test: false, testPattern: `*.ts` })
 		const result = run([`--test=true`], built)
 		expect(result.status).toBe(2)
-		expect(result.stderr).toContain(`test must be a string`)
+		expect(result.stderr).toMatch(/\btest:? must be a string\b/)
 	},
 )
 
