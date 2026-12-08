@@ -42,7 +42,7 @@
 	},
 	"dependencies": {
 		"arktype": "3.0.4",
-		"comline": "0.9.3",
+		"comline": "0.9.4",
 		"minimatch": "11.0.10",
 		"semver": "7.8.6",
 		"simple-git": "4.2.1",

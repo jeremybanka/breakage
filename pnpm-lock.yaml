@@ -252,8 +252,8 @@ importers:
         specifier: 3.0.4
         version: 3.0.4
       comline:
-        specifier: 0.9.3
-        version: 0.9.3(arktype@3.0.4)(zod@4.6.7)
+        specifier: 0.9.4
+        version: 0.9.4(arktype@3.0.4)(zod@4.6.7)
       minimatch:
         specifier: 11.0.10
         version: 11.0.10
@@ -1880,10 +1880,10 @@ packages:
       zod:
         optional: true
 
-  comline@0.9.3:
-    resolution: {integrity: sha512-xtcKmn8iWGrkbet9qamn+Se3p9Fef2GSuOFKAq0AAx5tPFtB0kWLW+X1WkIHHDuPSpu5goVoffc5+6YHMvx/kQ==}
+  comline@0.9.4:
+    resolution: {integrity: sha512-ZZQqZ1UxZIsiNCIrZze3BjD94+q4eBmpo0FtooBlCnU1XSnRClY/Kb3aC+UdJaEt72zFusWN1eD9hC3Hnws7Kg==}
     peerDependencies:
-      arktype: ^2.1.28
+      arktype: ^2.1.28 || ^3.0.0
       zod: ^4.2.0
     peerDependenciesMeta:
       arktype:
@@ -3567,7 +3567,7 @@ snapshots:
       arktype: 2.2.8
       zod: 4.6.7
 
-  comline@0.9.3(arktype@3.0.4)(zod@4.6.7):
+  comline@0.9.4(arktype@3.0.4)(zod@4.6.7):
     dependencies:
       '@standard-schema/spec': 1.1.0
       treetrunks: 0.1.13
