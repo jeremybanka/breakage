@@ -2,6 +2,12 @@
 
 Breakage continues break-check's version sequence. Historical source and `break-check@` release tags are included in this repository; see the [history guide](../../docs/history/README.md) for provenance and commit mappings. Historical changelog commit IDs refer to the original [Wayforge](https://github.com/jeremybanka/wayforge) commits.
 
+## 0.10.3
+
+### Patch Changes
+
+- 3979960: Update ArkType to 3.0.4 for configuration and CLI validation.
+
 ## 0.10.2
 
 ### Patch Changes

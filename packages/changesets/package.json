@@ -43,7 +43,7 @@
 		"breakage": "workspace:*"
 	},
 	"peerDependencies": {
-		"breakage": "^0.10.2"
+		"breakage": "^0.10.3"
 	},
 	"publishConfig": {
 		"access": "public"
