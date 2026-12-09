@@ -41,7 +41,7 @@
 		"test:watch": "vp run test:run --watch"
 	},
 	"dependencies": {
-		"arktype": "3.0.4",
+		"arktype": "3.0.5",
 		"comline": "0.9.4",
 		"minimatch": "11.0.11",
 		"semver": "7.8.6",
