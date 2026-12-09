@@ -249,11 +249,11 @@ importers:
   packages/breakage:
     dependencies:
       arktype:
-        specifier: 3.0.4
-        version: 3.0.4
+        specifier: 3.0.5
+        version: 3.0.5
       comline:
         specifier: 0.9.4
-        version: 0.9.4(arktype@3.0.4)(zod@4.6.7)
+        version: 0.9.4(arktype@3.0.5)(zod@4.6.7)
       minimatch:
         specifier: 11.0.11
         version: 11.0.11
@@ -1817,8 +1817,8 @@ packages:
   arktype@2.2.8:
     resolution: {integrity: sha512-tZyLza7kO2vN8BXBKcj4t43IVMe8/ZyqlITH0chZv7FfEw+edLovpY922tqcK4mCjTpf4oNo2xV6np7tquP1ww==}
 
-  arktype@3.0.4:
-    resolution: {integrity: sha512-oPr5Oea7N8ssQ36QxBQ6PSHe7dOhGy+h1ub3AYQea5l/Ej+LSKYRsCn8m+YL4tJDRrwKpJNLWghzrHfLxBeyJw==}
+  arktype@3.0.5:
+    resolution: {integrity: sha512-AnLCiAfDCSBMyQOkei1Zjd7zjICLjZ/0WVCJPiImuriQbW+l8Rd4sCZrdLxoMugKENH/h7Zlm3/G1s3CKIk4CQ==}
     hasBin: true
 
   array-timsort@1.0.3:
@@ -3513,7 +3513,7 @@ snapshots:
       '@ark/util': 0.56.7
       arkregex: 0.0.13
 
-  arktype@3.0.4: {}
+  arktype@3.0.5: {}
 
   array-timsort@1.0.3: {}
 
@@ -3567,12 +3567,12 @@ snapshots:
       arktype: 2.2.8
       zod: 4.6.7
 
-  comline@0.9.4(arktype@3.0.4)(zod@4.6.7):
+  comline@0.9.4(arktype@3.0.5)(zod@4.6.7):
     dependencies:
       '@standard-schema/spec': 1.1.0
       treetrunks: 0.1.13
     optionalDependencies:
-      arktype: 3.0.4
+      arktype: 3.0.5
       zod: 4.6.7
 
   commander@15.1.0: {}
