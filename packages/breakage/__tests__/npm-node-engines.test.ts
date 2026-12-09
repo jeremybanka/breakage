@@ -2,7 +2,8 @@ import { execFileSync, spawnSync } from "node:child_process"
 import { mkdirSync, symlinkSync } from "node:fs"
 import path from "node:path"
 import { afterEach, expect, it } from "bun:test"
-import { npmCheck } from "../src/npm/check.ts"
+import { discover } from "../src/npm/environment.ts"
+import { npmCheck, npmTest } from "../src/npm/check.ts"
 import { npmPlan, npmExecute, npmVerify } from "../src/npm/matrix.ts"
 import { nodeEras, nodePin, nodeRetirements } from "../src/npm/node-engine.ts"
 import { supportChanges } from "../src/npm/release.ts"
@@ -30,13 +31,46 @@ function pin(directory: string, version: string) {
 	f.write(filename, lock)
 }
 
+it("discovers authored environments under test and skips copies inside a representative stage", async () => {
+	f = npmFixture(project)
+	const directory = "test/compatibility/environments/node"
+	const busy = "test/compatibility/environments/busy"
+	f.copy(directory, busy)
+	f.copy(
+		`${busy}/package.json`,
+		`${busy}/test/test/compatibility/environments/copy/package.json`,
+	)
+	f.config.representatives = ["**/environments/*"]
+	const directories = await discover(f.config, f.directory)
+	expect(directories).toEqual(
+		[busy, directory].map((dir) => path.join(f.directory, dir)),
+	)
+
+	// A broad suite glob must also skip files in the other run's stage.
+	symlinkSync(
+		process.execPath,
+		path.join(f.directory, busy, "test/unreadable-as-a-suite.ts"),
+	)
+	f.config.suites["engine:node"]!.files = ["test/**/*.ts"]
+	pin(directory, installed)
+	const report = await npmTest(
+		f.config,
+		{ representative: directory },
+		{ baseDirectory: f.directory },
+	)
+	expect(report.exitCode, JSON.stringify(report)).toBe(0)
+}, 30_000)
+
 it("audits and executes a packed engine-only package, binding observed Node to the matrix plan", async () => {
 	f = npmFixture(project, (fixture) =>
 		fixture.update("package.json", { engines: { node: `^${major}` } }),
 	)
-	pin("environments/node", installed)
-	f.copy("environments/node", "environments/retired")
-	pin("environments/retired", "18.0.0")
+	pin("test/compatibility/environments/node", installed)
+	f.copy(
+		"test/compatibility/environments/node",
+		"test/compatibility/environments/retired",
+	)
+	pin("test/compatibility/environments/retired", "18.0.0")
 	git(f.directory, "add", ".")
 	git(f.directory, "commit", "-m", "Declare a Node environment")
 	const location = { rootDirectory: f.directory }
@@ -51,7 +85,7 @@ it("audits and executes a packed engine-only package, binding observed Node to t
 	)
 	expect(plan.formatVersion).toBe(2)
 	expect(plan.packages[0]!.audit.engineCoverage?.[0]?.representatives).toEqual([
-		"environments/node",
+		"test/compatibility/environments/node",
 	])
 	expect(plan.packages[0]!.audit.representatives[0]!.node).toEqual({
 		pin: installed,
@@ -84,7 +118,7 @@ it("audits Node pins without provisioning a Node-only environment and rejects th
 		throw new Error("unexpected provisioning during audit")
 	}
 	f.update("package.json", { engines: { node: "^22.18 || ^24" } })
-	pin("environments/node", "22.23.5")
+	pin("test/compatibility/environments/node", "22.23.5")
 	const options = { baseDirectory: f.directory, coverageOnly: true }
 	const report = await npmCheck(f.config, options)
 	expect(report.exitCode).toBe(2)

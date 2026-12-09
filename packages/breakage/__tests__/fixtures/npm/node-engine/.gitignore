@@ -3,5 +3,4 @@ dist/
 artifacts/
 .cache/
 .breakage/
-peer-environments/*/test/
-environments/*/test/
+test/compatibility/environments/*/test/

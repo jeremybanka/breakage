@@ -73,6 +73,16 @@ async function exists(filename: string): Promise<boolean> {
 	}
 }
 
+function environmentExclusions(config: NpmConfig): string[] {
+	// Only the test directory inside a representative is its disposable stage.
+	const patterns = [config.representatives].flat()
+	return [
+		`**/node_modules/**`,
+		`**/.git/**`,
+		...patterns.map((pattern) => path.posix.join(pattern, `test/**`)),
+	]
+}
+
 export async function discover(
 	config: NpmConfig,
 	base: string,
@@ -80,7 +90,7 @@ export async function discover(
 	const found = new Set<string>()
 	for await (const name of fs.glob(config.representatives, {
 		cwd: base,
-		exclude: [`**/node_modules/**`, `**/test/**`, `**/.git/**`],
+		exclude: environmentExclusions(config),
 	})) {
 		const directory = path.resolve(base, name)
 		if (!(await lstat(directory)).isDirectory())
@@ -438,6 +448,7 @@ async function copySuite(
 	base: string,
 	stage: string,
 	suite: NpmSuite,
+	exclude: string[],
 ): Promise<void> {
 	for (const pattern of suite.files) {
 		if (path.isAbsolute(pattern) || pattern.split(/[\\/]/).includes(`..`))
@@ -445,12 +456,7 @@ async function copySuite(
 		let count = 0
 		for await (const filename of fs.glob(pattern, {
 			cwd: base,
-			exclude: [
-				`**/node_modules/**`,
-				`**/.git/**`,
-				path.relative(base, stage),
-				`${path.relative(base, stage)}/**`,
-			],
+			exclude,
 		})) {
 			const source = path.resolve(base, filename)
 			const stat = await lstat(source)
@@ -647,7 +653,8 @@ export async function stageCandidate(
 			}
 		}
 	}
-	for (const suite of suites) await copySuite(base, stage, suite)
+	const exclude = environmentExclusions(config)
+	for (const suite of suites) await copySuite(base, stage, suite, exclude)
 	await verifyResolution(manifest, environment)
 }
 

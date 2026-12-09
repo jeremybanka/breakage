@@ -82,7 +82,7 @@ export const npmTestManual: OptionsGroup<TestOptions> = options(
 			schema: type(`string`),
 			required: false,
 			description: `Select an exact configured representative path relative to the package.`,
-			example: `--representative peer-environments/react-19`,
+			example: `--representative test/compatibility/environments/react-19`,
 			completion: { fileSystem: `directories`, repeatable: false },
 		},
 	},
