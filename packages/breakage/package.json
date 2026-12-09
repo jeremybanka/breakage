@@ -43,7 +43,7 @@
 	"dependencies": {
 		"arktype": "3.0.4",
 		"comline": "0.9.4",
-		"minimatch": "11.0.10",
+		"minimatch": "11.0.11",
 		"semver": "7.8.6",
 		"simple-git": "4.2.1",
 		"takua": "0.2.3"
