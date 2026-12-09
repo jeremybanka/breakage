@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process"
+import { mkdirSync, symlinkSync } from "node:fs"
 import path from "node:path"
 import { afterEach, expect, it } from "bun:test"
 import { npmCheck } from "../src/npm/check.ts"
@@ -58,6 +59,10 @@ it("audits and executes a packed engine-only package, binding observed Node to t
 	expect(plan.environments).toHaveLength(1)
 	const env = plan.environments[0]!
 	expect(env.suites).toEqual(["engine:node"])
+	// A representative-local executable must not supersede the provisioned Node.
+	const bin = path.join(f.directory, env.representative, "node_modules/.bin")
+	mkdirSync(bin, { recursive: true })
+	symlinkSync(process.execPath, path.join(bin, "node"))
 	const receipt = await npmExecute(plan, env.id, location)
 	expect(receipt.exitCode, JSON.stringify(receipt)).toBe(0)
 	const result = receipt.report!.representatives[0]!

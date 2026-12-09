@@ -85,7 +85,9 @@ export function validateConfig(value: unknown): asserts value is NpmConfig {
 		throw new Error(`npm.representatives must contain directory globs.`)
 	}
 	if (!record(value.suites) || !Object.keys(value.suites).length)
-		throw new Error(`Configure at least one npm suite using a peer name or engine:node.`)
+		throw new Error(
+			`Configure at least one npm suite using a peer name or engine:node.`,
+		)
 	for (const [peer, suite] of Object.entries(value.suites)) {
 		if (
 			(peer !== `engine:node` && !packageName(peer)) ||

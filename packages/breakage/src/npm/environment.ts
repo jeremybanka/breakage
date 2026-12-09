@@ -16,7 +16,7 @@ import path from "node:path"
 import semver from "semver"
 import { simpleGit } from "simple-git"
 
-import { prepare } from "../task.ts"
+import { prepare, type CommandLauncher } from "../task.ts"
 import { validatePeerRanges } from "./config.ts"
 import type { Manifest } from "./manifest.ts"
 import {
@@ -36,7 +36,7 @@ import type {
 
 export type Environment = {
 	node?: { pin: string }
-	launcher?: readonly string[]
+	launcher?: CommandLauncher
 	directory: string
 	stage: string
 	manifest: Manifest
@@ -213,6 +213,23 @@ export async function maySelectEnvironment(
 	return declared !== undefined && matches(declared, range)
 }
 
+function nodeCommandLauncher(config: NpmConfig, pin: string): CommandLauncher {
+	if (!config.nodeLauncher) {
+		return {
+			argv: [`mise`, `exec`, `node@${pin}`, `--`],
+			// A worker may already have another Node proxy earlier in PATH.
+			env: { MISE_ACTIVATE_AGGRESSIVE: `1` },
+		}
+	}
+	const argv = config.nodeLauncher(pin)
+	if (
+		!Array.isArray(argv) ||
+		argv.some((arg) => typeof arg !== `string` || !arg)
+	)
+		throw new Error(`nodeLauncher must return an argv prefix.`)
+	return { argv }
+}
+
 export async function prepareEnvironment(
 	config: NpmConfig,
 	base: string,
@@ -246,16 +263,7 @@ export async function prepareEnvironment(
 		(mode === `coverage-only` ||
 			(mode === `check` && !matches(node.pin, packageManifest.engines!.node!)))
 	const launcher =
-		node && !skipPreparation
-			? config.nodeLauncher
-				? config.nodeLauncher(node.pin)
-				: [`mise`, `exec`, `node@${node.pin}`, `--`]
-			: []
-	if (
-		!Array.isArray(launcher) ||
-		launcher.some((arg) => typeof arg !== `string` || !arg)
-	)
-		throw new Error(`nodeLauncher must return an argv prefix.`)
+		node && !skipPreparation ? nodeCommandLauncher(config, node.pin) : undefined
 	const declarations = representativeDeclarations(manifest)
 	const candidates: Environment[`candidates`] = {}
 	for (const peer of manifest.breakage?.candidates ?? []) {
@@ -390,7 +398,8 @@ export async function prepareEnvironment(
 		manifest,
 		peers,
 		candidates,
-		...(node ? { node, launcher } : {}),
+		...(node ? { node } : {}),
+		...(launcher ? { launcher } : {}),
 	}
 }
 
