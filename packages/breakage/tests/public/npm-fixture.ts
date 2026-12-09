@@ -119,7 +119,6 @@ export function npmFixture(
 				path.join(directory, `breakage.config.ts`),
 			) as { default: { npm: NpmConfig } }
 		).default.npm
-		const hostName: string = JSON.parse(read(`local-host/package.json`)).name
 		const representative = (
 			label: string,
 			version: string,
@@ -142,6 +141,9 @@ export function npmFixture(
 			lock.name = name
 			lock.packages[``].name = name
 			if (!candidate) {
+				const hostName: string = JSON.parse(
+					read(`local-host/package.json`),
+				).name
 				const source = `peer-source-${label}`
 				copy(new URL(`local-host/`, project), source)
 				update(`${source}/package.json`, { version })

@@ -8,8 +8,11 @@ const config: UserConfig = defineConfig({
 			// https://tsdown.dev/options/dependencies#deps-resolvedepsubpath
 			resolveDepSubpath: true,
 		},
-		entry: [`src/breakage.ts`, `src/breakage.x.ts`],
-		dts: { entry: [`src/breakage.ts`], sourcemap: true },
+		entry: [`src/breakage.ts`, `src/breakage.x.ts`, `src/node-schedule.ts`],
+		dts: {
+			entry: [`src/breakage.ts`, `src/node-schedule.ts`],
+			sourcemap: true,
+		},
 		fixedExtension: false,
 		sourcemap: true,
 		tsconfig: `tsconfig.build.json`,

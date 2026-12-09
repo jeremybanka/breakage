@@ -8,6 +8,8 @@ import { configOptions, defaultConfig, loadConfig } from "../config.ts"
 
 import { formatNpmReport, npmCheck, npmTest } from "./check.ts"
 import { errorMessage } from "../task.ts"
+import { readManifest } from "./manifest.ts"
+import { nodeEras, nodeRetirements } from "./node-engine.ts"
 import { validateConfig } from "./config.ts"
 import type { NpmTestSelection } from "./types.ts"
 
@@ -41,16 +43,17 @@ const common = {
 	},
 }
 
+const commonSchema = {
+	"config?": `string`,
+	"json?": `boolean`,
+	"release?": configOptions.optionsSchema.get(`release`),
+	"npm?": configOptions.optionsSchema.get(`npm`),
+	"npmMatrix?": configOptions.optionsSchema.get(`npmMatrix`),
+} as const
+
 export const npmCheckManual: OptionsGroup<CheckOptions> = options(
 	`Check npm peer compatibility and changes in declared support.`,
-	type({
-		"config?": `string`,
-		"json?": `boolean`,
-		"coverageOnly?": `boolean`,
-		"release?": configOptions.optionsSchema.get(`release`),
-		"npm?": configOptions.optionsSchema.get(`npm`),
-		"npmMatrix?": configOptions.optionsSchema.get(`npmMatrix`),
-	}),
+	type({ ...commonSchema, "coverageOnly?": `boolean` }),
 	{
 		...common,
 		coverageOnly: {
@@ -64,16 +67,15 @@ export const npmCheckManual: OptionsGroup<CheckOptions> = options(
 	},
 )
 
+export const npmRetirementManual: OptionsGroup<CommonOptions> = options(
+	`Check declared Node eras against the configured end-of-support schedule.`,
+	type(commonSchema),
+	common,
+)
+
 export const npmTestManual: OptionsGroup<TestOptions> = options(
 	`Run current contracts in matching complete peer environments.`,
-	type({
-		"config?": `string`,
-		"json?": `boolean`,
-		"representative?": `string`,
-		"release?": configOptions.optionsSchema.get(`release`),
-		"npm?": configOptions.optionsSchema.get(`npm`),
-		"npmMatrix?": configOptions.optionsSchema.get(`npmMatrix`),
-	}),
+	type({ ...commonSchema, "representative?": `string` }),
 	{
 		...common,
 		representative: {
@@ -87,7 +89,7 @@ export const npmTestManual: OptionsGroup<TestOptions> = options(
 )
 
 export async function runNpmCli(
-	action: `check` | `test`,
+	action: `check` | `test` | `retirements`,
 	opts: CheckOptions & TestOptions,
 	peerSelection?: { peer: string; range: string },
 ): Promise<number> {
@@ -95,6 +97,30 @@ export async function runNpmCli(
 		const filename = path.resolve(opts.config ?? defaultConfig(process.cwd()))
 		const config = (await loadConfig(filename)).npm
 		validateConfig(config)
+		if (action === `retirements`) {
+			if (!config.nodeRetirement)
+				throw new Error(
+					`Configure npm.nodeRetirement for scheduled retirement checks.`,
+				)
+			const manifest = await readManifest(
+				path.resolve(
+					path.dirname(filename),
+					config.packageDirectory ?? `.`,
+					`package.json`,
+				),
+			)
+			const warnings = await nodeRetirements(
+				config,
+				nodeEras(manifest.engines?.node),
+			)
+			const exitCode = warnings.length ? 1 : 0
+			process.stdout.write(
+				opts.json
+					? `${JSON.stringify({ exitCode, warnings })}\n`
+					: `${warnings.join(`\n`) || `No Node eras due for retirement.`}\n`,
+			)
+			return exitCode
+		}
 		let selection: NpmTestSelection | undefined
 		if (action === `test`) {
 			if (peerSelection && opts.representative)

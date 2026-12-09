@@ -16,6 +16,33 @@ Older releases may have used moving shorthand. For the baseline comparison, regi
 
 After removing a peer requirement, you may retain its historical registration even if its directory has been deleted from the current checkout. Breakage still checks existing registered directories for workspace-source leaks. A broken directory link remains an error.
 
+## Node runtime support
+
+Declare supported Node eras in the packed package's `engines.node`, for example `"^22.18 || ^24 || ^26"`. Each alternative must have an upper bound. A check against a previous release accepts historical open-ended ranges and applies the release policy when stable support narrows or a previously declared Node support range is removed.
+
+In every representative's `package.json`, pin Node using `"devEngines": { "runtime": { "name": "node", "version": "22.18.0" } }`. Each peer suite that executes under the pin exercises the runtime as well. Cover every peer era and every Node era independently. For a package with two peer eras and three Node eras, three environments can cover all five declarations. A pin above the floor produces an advisory on the Node era. A missing pin, a floating pin, or an uncovered era is a setup error.
+
+A package with no peer dependencies can configure a suite under the reserved key `engine:node`. The suite runs against the installed archive in each supported Node environment. For example:
+
+```ts
+suites: {
+	"engine:node": {
+		files: ["contracts/*.ts"],
+		command: "node contracts/check.ts",
+	},
+}
+```
+
+Breakage launches the representative's preparation, candidate installation, and suites with `mise exec node@<pin> -- …`. Install mise on workers and make the pinned Node versions available to it. Use commands that resolve Node through the provisioned PATH. A custom provisioner can supply `npm.nodeLauncher(version)`, returning an executable and its argument prefix as a string array. An empty prefix selects the worker's current PATH. Breakage probes Node in the staged suite environment immediately before each suite and fails setup on a mismatch. Breakage itself continues running on the coordinator's Node version.
+
+The coverage audit records the declared pin on each representative and the matching environments in `engineCoverage`. A Node-only audit reads the frozen inputs without provisioning Node. Mixed audits still perform frozen preparation to collect installed peer identities. Matrix plans containing Node pins and their receipts use format version 2. Verification checks the observed runtime against the planned pin. Peer-only plans retain format version 1. An engine-only representative outside declared support stays visible as a warning and has no required matrix execution.
+
+### Node retirement dates
+
+Optionally set `npm.nodeRetirement` to `{ leadDays, resolveEnd }`. The resolver receives one declared Node era and returns its UTC end-of-support date in `YYYY-MM-DD` form, or `undefined` when unknown. For a repository-owned snapshot of the Node release schedule, import `nodeReleaseSchedule` from `breakage/node-schedule` and use `resolveEnd: nodeReleaseSchedule(schedule)`. It selects the earliest end date among the release lines in the era. The repository controls when to refresh the snapshot. [Node release schedule](https://github.com/nodejs/Release/blob/main/schedule.json)
+
+Full checks and coverage audits report approaching or past retirement dates as advisories. Run `breakage npm retirements` in a scheduled job to check the calendar independently of installations and release history. It exits 1 when an era falls inside the lead time, 0 when none do, and 2 on configuration or schedule errors.
+
 ## Start with released peers
 
 In the integration package, create complete environments for the peer formulations you want to exercise. For example, `peer-environments/core-1/package.json`:
@@ -250,7 +277,7 @@ breakage npm verify --plan .breakage/npm-plan/plan.json --receipts '.breakage/re
 
 `plan` writes `plan.json` and content-addressed archives into the bundle directory, defaulting to `.breakage/npm-plan`. `--root` changes the checkout root for all three commands; config, output, plan, and receipt paths resolve from it. Quoting the receipt glob lets Breakage collect all matching files, including duplicates from different runners. Empty discovery, uncovered eras, unapproved support changes, and preparation failures are errors. A failed re-plan removes the previous `plan.json` in that output directory. After cancellation, discard the incomplete bundle and inspect/remove its `.lock` directory before retrying.
 
-The plan has `formatVersion: 1`, a fresh run identity, source commit, configuration and input fingerprints, release evidence, coverage/support audits, expected environments/suites/peer identities, and archive SHA-256 digests. Its `id` binds the complete payload. Execution consumes the bundled archives directly; workers do not repack or restore archives over workspace outputs. Each receipt has `formatVersion: 1`, `planId`, environment `id`, `exitCode`, and a report or setup error. Environment IDs remain stable for a config/representative path, while plan IDs change on every planning run.
+The plan has a format version, a fresh run identity, source commit, configuration and input fingerprints, release evidence, coverage/support audits, expected environments/suites/peer identities, and archive SHA-256 digests. Its `id` binds the complete payload. Execution consumes the bundled archives directly; workers do not repack or restore archives over workspace outputs. Each receipt has the matching format version, `planId`, environment `id`, `exitCode`, and a report or setup error. Environment IDs remain stable for a config/representative path, while plan IDs change on every planning run.
 
 Execution rechecks the source, configuration, representative discovery, contract/manifests/lockfile inputs, release evidence, and archive digests before and after running the shared npm test engine with exactly the planned suites. A representative can contain a peer outside its declared support range while covering another peer; matrix execution omits that unsupported relationship's suite, matching the audit. Full peer identity and configuration validation still apply. Explicit `npm test --representative` exploration continues to run every configured suite whose peer is present. A valid plan produces a failure receipt on ordinary setup or compatibility failure. An invalid/unreadable plan or killed process may produce no receipt; that cannot satisfy verification. Assertions retain exit 1, setup failures exit 2, and successful execution exits 0. Planning and aggregate verification return 0 on success and 2 on any failure.
 

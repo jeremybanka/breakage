@@ -23,6 +23,7 @@ import { prepare, errorMessage } from "../task.ts"
 import { npmCheck, npmTestPlanned, formatNpmReport } from "./check.ts"
 import { validateConfig } from "./config.ts"
 import { discover, within } from "./environment.ts"
+import { nodePin, nodeEras } from "./node-engine.ts"
 import { readManifest } from "./manifest.ts"
 import type { NpmConfig } from "./types.ts"
 import {
@@ -31,6 +32,7 @@ import {
 	npmMatrixConfigSchema,
 	peerIdentities,
 	planDigest,
+	retiredNodeEnvironment,
 	requireMatrix,
 	validateNpmPlan,
 	verifyNpmReceipts,
@@ -145,6 +147,10 @@ function configDigest(config: NpmConfig, root: string, base: string): string {
 	return digest(
 		canonical({
 			...config,
+			nodeLauncher: config.nodeLauncher ? true : undefined,
+			nodeRetirement: config.nodeRetirement
+				? { leadDays: config.nodeRetirement.leadDays }
+				: undefined,
 			packageDirectory: relative(root, base),
 			artifact: relative(root, path.resolve(base, config.artifact)),
 			baseline:
@@ -349,6 +355,11 @@ export async function npmPlan(
 				`Cannot plan ${manifest.name}:\n${formatNpmReport(audit)}`,
 			)
 			for (const result of audit.representatives) {
+				if (retiredNodeEnvironment(audit, result)) {
+					for (const peer of Object.values(result.peers))
+						peer.path = `(runner-local)`
+					continue
+				}
 				requireMatrix(
 					result.status === `audited` && result.suites.length,
 					`Environment has no executable audited suites: ${manifest.name} / ${result.path}.`,
@@ -375,6 +386,7 @@ export async function npmPlan(
 					packageName: manifest.name,
 					representative: result.path,
 					suites: result.suites.map((s) => s.peer).sort(),
+					...(result.node ? { node: result.node.pin } : {}),
 					peers: peerIdentities(result.peers),
 				})
 				// Store portable identities; execution paths belong to each receipt's runner.
@@ -425,7 +437,9 @@ export async function npmPlan(
 			`Source changed while preparing the matrix.`,
 		)
 		const payload = {
-			formatVersion: 1 as const,
+			formatVersion: environments.some((env) => env.node)
+				? (2 as const)
+				: (1 as const),
 			runId: randomUUID(),
 			commit,
 			configs: patterns,
@@ -474,6 +488,24 @@ async function validateWorkspace(plan: NpmPlan, options: NpmMatrixLocation) {
 			(await inputDigest(root, pkg.config, config, base)) === pkg.inputDigest,
 			`Contract, manifest, or lockfile inputs changed for ${pkg.name}.`,
 		)
+		const manifest = await readManifest(path.join(base, `package.json`))
+		const eras = nodeEras(manifest.engines?.node)
+		requireMatrix(
+			canonical(eras) ===
+				canonical(pkg.audit.engineCoverage?.map((c) => c.era) ?? []),
+			`Node declarations differ from the audit for ${pkg.name}.`,
+		)
+		if (eras.length) {
+			for (const result of pkg.audit.representatives) {
+				const authored = await readManifest(
+					await contained(base, path.join(result.path, `package.json`)),
+				)
+				requireMatrix(
+					result.node?.pin === nodePin(authored),
+					`Node pin changed for ${result.path}.`,
+				)
+			}
+		}
 		const representatives = (await discover(config, base))
 			.map((d) => relative(base, d))
 			.sort()
@@ -542,7 +574,7 @@ export async function npmExecute(
 ): Promise<NpmReceipt> {
 	const plan = validateNpmPlan(value)
 	const receipt: NpmReceipt = {
-		formatVersion: 1,
+		formatVersion: plan.formatVersion,
 		planId: plan.id,
 		id,
 		exitCode: 2,
@@ -594,6 +626,8 @@ export async function npmExecute(
 					canonical(result.suites.map((s) => s.peer).sort()) ===
 						canonical(env.suites) &&
 					result.suites.every((s) => s.status === `passed`) &&
+					result.node?.observed === env.node &&
+					result.node?.pin === env.node &&
 					canonical(peerIdentities(result.peers)) === canonical(env.peers),
 				`Execution differs from the planned suites or peer identities: ${env.label}.`,
 			)

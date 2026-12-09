@@ -7,24 +7,36 @@ export type CommandResult = { code: number; output: string }
 export async function command(
 	commandLine: string,
 	cwd: string,
+	launcher: readonly string[] = [],
 ): Promise<CommandResult> {
 	if (typeof commandLine !== `string` || !commandLine.trim())
 		throw new Error(`Commands must be nonempty shell strings.`)
 	return await new Promise((resolve, reject) => {
-		const child = spawn(commandLine, {
-			cwd,
-			shell: true,
-			env: {
-				...process.env,
-				NODE_PATH: ``,
-				PATH: [
-					path.join(cwd, `node_modules/.bin`),
-					path.join(cwd, `../node_modules/.bin`),
-					process.env.PATH,
-				].join(path.delimiter),
+		const shell =
+			process.platform === `win32`
+				? (process.env.ComSpec ?? `cmd.exe`)
+				: `/bin/sh`
+		const shellArgs = process.platform === `win32` ? [`/d`, `/s`, `/c`] : [`-c`]
+		const child = spawn(
+			launcher[0] ?? commandLine,
+			launcher.length
+				? [...launcher.slice(1), shell, ...shellArgs, commandLine]
+				: [],
+			{
+				cwd,
+				shell: !launcher.length,
+				env: {
+					...process.env,
+					NODE_PATH: ``,
+					PATH: [
+						path.join(cwd, `node_modules/.bin`),
+						path.join(cwd, `../node_modules/.bin`),
+						process.env.PATH,
+					].join(path.delimiter),
+				},
+				stdio: [`ignore`, `pipe`, `pipe`],
 			},
-			stdio: [`ignore`, `pipe`, `pipe`],
-		})
+		)
 		let output = ``
 		const collect = (chunk: Buffer): void => {
 			// Bound diagnostics without interrupting a command that emits lots of output.
@@ -39,8 +51,12 @@ export async function command(
 	})
 }
 
-export async function prepare(commandLine: string, cwd: string): Promise<void> {
-	const result = await command(commandLine, cwd)
+export async function prepare(
+	commandLine: string,
+	cwd: string,
+	launcher?: readonly string[],
+): Promise<void> {
+	const result = await command(commandLine, cwd, launcher)
 	if (result.code !== 0)
 		throw new Error(
 			`Command failed (${result.code}) in ${cwd}: ${commandLine}\n${result.output}`,

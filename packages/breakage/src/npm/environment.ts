@@ -19,11 +19,24 @@ import { simpleGit } from "simple-git"
 import { prepare } from "../task.ts"
 import { validatePeerRanges } from "./config.ts"
 import type { Manifest } from "./manifest.ts"
-import { matches, normalizeWorkspacePeers, readManifest } from "./manifest.ts"
+import {
+	isExactVersion,
+	matches,
+	normalizeWorkspacePeers,
+	readManifest,
+} from "./manifest.ts"
+import { nodePin } from "./node-engine.ts"
 import { releaseVersion } from "./release.ts"
-import type { NpmConfig, NpmPeerEvidence, NpmSuite } from "./types.ts"
+import type {
+	NpmConfig,
+	NpmPeerEvidence,
+	NpmReport,
+	NpmSuite,
+} from "./types.ts"
 
 export type Environment = {
+	node?: { pin: string }
+	launcher?: readonly string[]
 	directory: string
 	stage: string
 	manifest: Manifest
@@ -139,12 +152,7 @@ function representativeDeclarations(
 		`peerDependencies`,
 	] as const) {
 		for (const [name, specifier] of Object.entries(manifest[field] ?? {})) {
-			const version = semver.parse(specifier)
-			// Semver's normalized version omits build metadata; exact pins retain it.
-			const exact =
-				version &&
-				`${version.version}${version.build.length ? `+${version.build.join(`.`)}` : ``}`
-			if (!exact || specifier !== exact)
+			if (!isExactVersion(specifier))
 				throw new Error(
 					`Representative ${manifest.name} must pin ${field}.${name} to an exact version, such as 1.0.0; received ${JSON.stringify(specifier)}. Declare support ranges in the package under test, and use breakage.candidates for coordinated local releases.`,
 				)
@@ -211,6 +219,7 @@ export async function prepareEnvironment(
 	directory: string,
 	stage: string,
 	packageManifest: Manifest,
+	mode: NpmReport[`mode`],
 ): Promise<Environment> {
 	const peerNames = Object.keys(packageManifest.peerDependencies ?? {})
 	const filename = path.join(directory, `package.json`)
@@ -226,6 +235,27 @@ export async function prepareEnvironment(
 	}
 	const inputs = await Promise.all([readFile(filename), readFile(lockfile)])
 	const manifest = await readManifest(filename)
+	const node =
+		packageManifest.engines?.node === undefined
+			? undefined
+			: { pin: nodePin(manifest) }
+	// A Node-only audit needs the authored pin and frozen inputs, without running the runtime.
+	const skipPreparation =
+		node !== undefined &&
+		!peerNames.length &&
+		(mode === `coverage-only` ||
+			(mode === `check` && !matches(node.pin, packageManifest.engines!.node!)))
+	const launcher =
+		node && !skipPreparation
+			? config.nodeLauncher
+				? config.nodeLauncher(node.pin)
+				: [`mise`, `exec`, `node@${node.pin}`, `--`]
+			: []
+	if (
+		!Array.isArray(launcher) ||
+		launcher.some((arg) => typeof arg !== `string` || !arg)
+	)
+		throw new Error(`nodeLauncher must return an argv prefix.`)
 	const declarations = representativeDeclarations(manifest)
 	const candidates: Environment[`candidates`] = {}
 	for (const peer of manifest.breakage?.candidates ?? []) {
@@ -280,7 +310,11 @@ export async function prepareEnvironment(
 		)
 			before[peer] = (await installed(directory, peer)).version
 	}
-	const preparation = await prepare(config.prepareCommand, directory).then(
+	const preparation = await (
+		skipPreparation
+			? Promise.resolve()
+			: prepare(config.prepareCommand, directory, launcher)
+	).then(
 		() => ({ ok: true as const }),
 		(error: unknown) => ({ ok: false as const, error }),
 	)
@@ -350,7 +384,14 @@ export async function prepareEnvironment(
 		}
 		peers[peer] = evidence
 	}
-	return { directory, stage, manifest, peers, candidates }
+	return {
+		directory,
+		stage,
+		manifest,
+		peers,
+		candidates,
+		...(node ? { node, launcher } : {}),
+	}
 }
 
 /** Validate the complete coordinated formulation before an audit or execution. */
@@ -527,6 +568,7 @@ export async function stageCandidate(
 		config.installCommand ??
 			`npm install --prefix . --workspaces=false --ignore-scripts --legacy-peer-deps --package-lock=false --no-audit --no-fund`,
 		stage,
+		environment.launcher,
 	)
 	for (const [name] of Object.entries(artifacts)) {
 		const directory = path.join(stage, `node_modules`, name)
@@ -550,6 +592,10 @@ export async function stageCandidate(
 			)
 		}
 		const expectedManifest = candidate?.manifest ?? manifest
+		if (packed.engines?.node !== expectedManifest.engines?.node)
+			throw new Error(
+				`Candidate archive has stale engines.node; rebuild and pack ${name}.`,
+			)
 		if (
 			Object.keys({
 				...packed.peerDependencies,

@@ -285,7 +285,7 @@ const invalidReceipts: [string, (receipts: NpmReceipt[]) => void, string][] = [
 	[
 		`unsupported format`,
 		(r) => {
-			Object.assign(r[0]!, { formatVersion: 2 })
+			Object.assign(r[0]!, { formatVersion: 3 })
 		},
 		`Malformed receipt`,
 	],

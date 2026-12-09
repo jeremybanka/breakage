@@ -1,7 +1,12 @@
 // cspell:words premajor preminor prepatch
 import { createHash } from "node:crypto"
+import { isExactVersion, matches } from "./manifest.ts"
 import { type } from "arktype"
-import type { NpmPeerEvidence, NpmReport } from "./types.ts"
+import type {
+	NpmPeerEvidence,
+	NpmReport,
+	NpmRepresentativeResult,
+} from "./types.ts"
 
 export type NpmArchiveRequest = {
 	packageName: string
@@ -37,31 +42,35 @@ const identity = type({
 	version: `string`,
 	source: `'installed' | 'candidate'`,
 })
+const coverageSchema = type({
+	era: `string`,
+	representatives: `string[]`,
+	"warning?": `string`,
+})
 const reportSchema = type({
 	package: { name: `string`, version: `string` },
 	mode: `'check' | 'test' | 'coverage-only'`,
 	exitCode: `0 | 1 | 2`,
 	errors: `string[]`,
-	coverage: type({
-		peer: `string`,
-		era: `string`,
-		representatives: `string[]`,
-		"warning?": `string`,
-	}).array(),
+	coverage: coverageSchema.and({ peer: `string` }).array(),
+	"engineCoverage?": coverageSchema.and({ engine: `'node'` }).array(),
+	"retirements?": `string[]`,
 	support: {
 		status: `'unchanged' | 'breaking-release' | 'end-of-support' | 'first-release' | 'not-checked' | 'setup-error'`,
 		changes: type({
-			peer: `string`,
 			reason: `'narrowed-range' | 'required-peer'`,
 			previous: `string | null`,
 			current: `string | null`,
-		}).array(),
+		})
+			.and(type({ peer: `string` }).or({ engine: `'node'` }))
+			.array(),
 		"previousVersion?": `string`,
 		"release?": transition.and({ breaking: `boolean` }),
 		"error?": `string`,
 	},
 	representatives: type({
 		path: `string`,
+		"node?": { pin: `string`, "observed?": `string` },
 		status: `'passed' | 'audited' | 'skipped' | 'compatibility-failure' | 'setup-error'`,
 		peers: {
 			"[string]": identity.and({ path: `string`, "archiveVersion?": `string` }),
@@ -78,7 +87,7 @@ const reportSchema = type({
 
 export const npmPlanSchema = type({
 	"+": `reject`,
-	formatVersion: `1`,
+	formatVersion: `1 | 2`,
 	id: `string`,
 	runId: `string`,
 	commit: `string`,
@@ -110,6 +119,7 @@ export const npmPlanSchema = type({
 		packageName: `string`,
 		representative: `string`,
 		suites: `string[]`,
+		"node?": `string`,
 		peers: { "[string]": identity },
 	}).array(),
 	archives: type({ path: `string`, file: `string`, sha256: `string` }).array(),
@@ -117,7 +127,7 @@ export const npmPlanSchema = type({
 export type NpmPlan = typeof npmPlanSchema.infer
 export const npmReceiptSchema = type({
 	"+": `reject`,
-	formatVersion: `1`,
+	formatVersion: `1 | 2`,
 	planId: `string`,
 	id: `string`,
 	exitCode: `0 | 1 | 2`,
@@ -189,6 +199,22 @@ function sameNames(
 	)
 }
 
+/** A retired engine-only representative remains visible in the audit but has no suite to dispatch. */
+export function retiredNodeEnvironment(
+	report: NpmReport,
+	result: NpmRepresentativeResult,
+): boolean {
+	const pin = result.node?.pin
+	return (
+		result.status === `skipped` &&
+		!result.error &&
+		!result.suites.length &&
+		isExactVersion(pin) &&
+		!!report.engineCoverage?.length &&
+		report.engineCoverage.every(({ era }) => !matches(pin, era))
+	)
+}
+
 /** Validate the audit as well as the plan envelope; empty or partial plans never pass. */
 export function validateNpmPlan(value: unknown): NpmPlan {
 	const plan = npmPlanSchema.assert(value)
@@ -246,7 +272,7 @@ export function validateNpmPlan(value: unknown): NpmPlan {
 			`Support audit did not pass for ${pkg.name}.`,
 		)
 		requireMatrix(
-			audit.coverage.length &&
+			(audit.coverage.length || audit.engineCoverage?.length) &&
 				audit.coverage.every((c) => c.representatives.length),
 			`Uncovered peer era for ${pkg.name}.`,
 		)
@@ -256,7 +282,9 @@ export function validateNpmPlan(value: unknown): NpmPlan {
 			`Duplicate representative paths for ${pkg.name}.`,
 		)
 		sameNames(
-			audit.representatives.map((r) => r.path),
+			audit.representatives
+				.filter((r) => !retiredNodeEnvironment(audit, r))
+				.map((r) => r.path),
 			expected.map((e) => e.representative),
 			`Missing or duplicate audited environments for ${pkg.name}.`,
 		)
@@ -267,6 +295,14 @@ export function validateNpmPlan(value: unknown): NpmPlan {
 			requireMatrix(
 				result.status === `audited` && !result.error && env.suites.length,
 				`Environment was not audited: ${pkg.name} / ${env.representative}.`,
+			)
+			requireMatrix(
+				result.node?.pin === env.node &&
+					result.node?.observed === undefined &&
+					!!audit.engineCoverage?.length === (env.node !== undefined) &&
+					(env.node === undefined ||
+						(isExactVersion(env.node) && plan.formatVersion === 2)),
+				`Audited Node pin differs: ${env.id}.`,
 			)
 			sameNames(
 				result.suites.map((s) => s.peer),
@@ -281,6 +317,20 @@ export function validateNpmPlan(value: unknown): NpmPlan {
 			requireMatrix(
 				canonical(peerIdentities(result.peers)) === canonical(env.peers),
 				`Audited peer identities differ: ${env.id}.`,
+			)
+		}
+		for (const coverage of audit.engineCoverage ?? []) {
+			const matching = expected
+				.filter((env) => env.node && matches(env.node, coverage.era))
+				.map((env) => env.representative)
+			requireMatrix(
+				matching.length,
+				`Uncovered Node era for ${pkg.name}: ${coverage.era}.`,
+			)
+			sameNames(
+				coverage.representatives,
+				matching,
+				`Node coverage differs for ${pkg.name}: ${coverage.era}.`,
 			)
 		}
 		for (const coverage of audit.coverage)
@@ -307,9 +357,19 @@ export function verifyNpmReceipts(
 	try {
 		const plan = validateNpmPlan(value)
 		environments = plan.environments.length
-		for (const pkg of plan.packages)
-			for (const { warning } of pkg.audit.coverage)
+		for (const pkg of plan.packages) {
+			for (const result of pkg.audit.representatives)
+				if (retiredNodeEnvironment(pkg.audit, result))
+					for (const warning of result.warnings)
+						warnings.push(`${pkg.name} / ${result.path}: ${warning}`)
+			for (const warning of pkg.audit.retirements ?? [])
+				warnings.push(`${pkg.name}: ${warning}`)
+			for (const { warning } of [
+				...pkg.audit.coverage,
+				...(pkg.audit.engineCoverage ?? []),
+			])
 				if (warning) warnings.push(`${pkg.name}: ${warning}`)
+		}
 		const parsed = receipts.map((r, i) => {
 			try {
 				return npmReceiptSchema.assert(r)
@@ -333,7 +393,8 @@ export function verifyNpmReceipts(
 			try {
 				const receipt = parsed.find((r) => r.id === env.id)!
 				requireMatrix(
-					receipt.planId === plan.id,
+					receipt.planId === plan.id &&
+						receipt.formatVersion === plan.formatVersion,
 					`Receipt belongs to a different plan.`,
 				)
 				requireMatrix(
@@ -383,6 +444,10 @@ export function verifyNpmReceipts(
 							suite.status === `passed`,
 							`Suite did not pass: ${suite.peer}.`,
 						)
+					requireMatrix(
+						result.node?.pin === env.node && result.node?.observed === env.node,
+						`Observed Node runtime differs from the plan.`,
+					)
 					requireMatrix(
 						canonical(peerIdentities(result.peers)) === canonical(env.peers),
 						`Installed peer identities differ from the audit.`,
