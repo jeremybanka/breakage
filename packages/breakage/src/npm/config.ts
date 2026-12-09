@@ -20,6 +20,16 @@ export const npmConfigSchema = type({
 	lockfile: `string`,
 	prepareCommand: `string`,
 	"installCommand?": `string`,
+	"nodeLauncher?":
+		type(`Function`).as<(version: string) => readonly string[]>(),
+	"nodeRetirement?": {
+		"+": `reject`,
+		leadDays: `number.integer >= 0`,
+		resolveEnd:
+			type(`Function`).as<
+				(era: string) => string | undefined | Promise<string | undefined>
+			>(),
+	},
 	suites: { "[string]": npmSuiteSchema },
 	"localPeers?": {
 		"[string]": { "+": `reject`, directory: `string`, artifact: `string` },
@@ -75,10 +85,12 @@ export function validateConfig(value: unknown): asserts value is NpmConfig {
 		throw new Error(`npm.representatives must contain directory globs.`)
 	}
 	if (!record(value.suites) || !Object.keys(value.suites).length)
-		throw new Error(`Configure at least one npm peer suite.`)
+		throw new Error(
+			`Configure at least one npm suite using a peer name or engine:node.`,
+		)
 	for (const [peer, suite] of Object.entries(value.suites)) {
 		if (
-			!packageName(peer) ||
+			(peer !== `engine:node` && !packageName(peer)) ||
 			!record(suite) ||
 			!nonempty(suite.command) ||
 			!Array.isArray(suite.files) ||

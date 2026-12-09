@@ -59,29 +59,45 @@ export function supportChanges(
 	const after = current.peerDependencies ?? {}
 	validatePeerRanges(before)
 	validatePeerRanges(after)
-	return Object.entries(after).flatMap(([peer, range]) => {
-		const old = before[peer]
-		const wasOptional = previous.peerDependenciesMeta?.[peer]?.optional === true
-		const isOptional = current.peerDependenciesMeta?.[peer]?.optional === true
-		// Absence scenarios are not generated, but making an optional peer required
-		// still changes the installation contract for existing consumers.
-		return (old === undefined && isOptional) ||
-			(old !== undefined &&
-				includesRange(range, old) &&
-				!(wasOptional && !isOptional))
-			? []
-			: [
-					{
-						peer,
-						reason:
-							old === undefined || (wasOptional && !isOptional)
-								? (`required-peer` as const)
-								: (`narrowed-range` as const),
-						previous: old ?? null,
-						current: range,
-					},
-				]
-	})
+	const changes: SupportChange[] = Object.entries(after).flatMap(
+		([peer, range]) => {
+			const old = before[peer]
+			const wasOptional =
+				previous.peerDependenciesMeta?.[peer]?.optional === true
+			const isOptional = current.peerDependenciesMeta?.[peer]?.optional === true
+			// Absence scenarios are not generated, but making an optional peer required
+			// still changes the installation contract for existing consumers.
+			return (old === undefined && isOptional) ||
+				(old !== undefined &&
+					includesRange(range, old) &&
+					!(wasOptional && !isOptional))
+				? []
+				: [
+						{
+							peer,
+							reason:
+								old === undefined || (wasOptional && !isOptional)
+									? (`required-peer` as const)
+									: (`narrowed-range` as const),
+							previous: old ?? null,
+							current: range,
+						},
+					]
+		},
+	)
+	const previousNode = previous.engines?.node
+	const currentNode = current.engines?.node
+	if (
+		previousNode !== undefined &&
+		(currentNode === undefined || !includesRange(currentNode, previousNode))
+	)
+		changes.push({
+			engine: `node`,
+			previous: previousNode,
+			current: currentNode ?? null,
+			reason: `narrowed-range`,
+		})
+	return changes
 }
 
 export async function previousManifest(

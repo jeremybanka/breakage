@@ -1,0 +1,6 @@
+{
+	"name": "node-environment",
+	"version": "1.0.0",
+	"private": true,
+	"devEngines": { "runtime": { "name": "node", "version": "26.0.0" } }
+}

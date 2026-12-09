@@ -44,13 +44,13 @@ import { semverPolicy, type NpmConfig } from "breakage"
 export default {
 	npm: {
 		artifact: "artifacts/integration.tgz",
-		representatives: "peer-environments/*",
+		representatives: "test/compatibility/environments/*",
 		lockfile: "package-lock.json",
 		prepareCommand: "npm ci --ignore-scripts",
 		suites: {
 			"atom.io": {
-				files: ["contracts/atom/**/*", "fixtures/**/*"],
-				command: "node --test contracts/atom/*.test.ts",
+				files: ["test/compatibility/contracts/atom/**/*", "fixtures/**/*"],
+				command: "node --test test/compatibility/contracts/atom/*.test.ts",
 			},
 		},
 		localPeers: {
@@ -96,13 +96,13 @@ Representatives are complete directories discovered by a configured glob or list
 Every dependency declared in a representative manifest must use a canonical exact semantic version, including entries in `dependencies`, `devDependencies`, `optionalDependencies`, and `peerDependencies`. Accept `1.0.0`, `2.1.4`, and exact prerelease or build versions; reject ranges, unions, wildcards, tags, aliases, workspace protocols, and file or URL specifiers before installation. Validate every declaration, including helpers without relationship suites and declarations overridden by another field. Published package peer declarations continue to describe support ranges; representative pins select concrete versions within those eras. Coordinated local candidates remain explicitly enrolled through `breakage.candidates`, with resolved intended versions supplying their identities; any accompanying dependency declaration must be an exact pin matching that intended version.
 
 ```text
-peer-environments/core-1/
+test/compatibility/environments/core-1/
   package.json
   package-lock.json
   node_modules/
   test/                     # gitignored, exclusively owned by this run
     package.json
-    contracts/
+    test/compatibility/contracts/atom/
     fixtures/
     node_modules/
       integration/          # installed packed candidate

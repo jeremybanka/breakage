@@ -26,7 +26,12 @@ import {
 } from "./config.ts"
 import { breakage, breakagePrelude } from "./breakage.ts"
 import { errorMessage } from "./task.ts"
-import { npmCheckManual, npmTestManual, runNpmCli } from "./npm/cli.ts"
+import {
+	npmCheckManual,
+	npmRetirementManual,
+	npmTestManual,
+	runNpmCli,
+} from "./npm/cli.ts"
 import {
 	npmPlanManual,
 	npmExecuteManual,
@@ -158,6 +163,7 @@ const parse = cli(
 			npm: optional({
 				help: null,
 				check: null,
+				retirements: null,
 				plan: null,
 				execute: required({ $id: null }),
 				verify: null,
@@ -173,6 +179,7 @@ const parse = cli(
 			npm: noOptions(`Show npm compatibility commands.`),
 			"npm/help": noOptions(`Show npm compatibility commands.`),
 			"npm/check": npmCheckManual,
+			"npm/retirements": npmRetirementManual,
 			"npm/plan": npmPlanManual,
 			"npm/execute/$id": npmExecuteManual,
 			"npm/verify": npmVerifyManual,
@@ -215,6 +222,9 @@ if (completion !== undefined) {
 			case `npm/help`:
 			case `help`:
 				console.log(help(parse.definition))
+				break
+			case `npm/retirements`:
+				process.exitCode = await runNpmCli(`retirements`, inputs.opts)
 				break
 			case `npm/check`:
 				process.exitCode = await runNpmCli(`check`, inputs.opts)

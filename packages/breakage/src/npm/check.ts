@@ -25,8 +25,10 @@ import {
 	normalizeWorkspacePeers,
 	readManifest,
 } from "./manifest.ts"
+import { nodeEras, nodeRetirements } from "./node-engine.ts"
 import { releaseVersion, previousManifest, supportChanges } from "./release.ts"
 import type {
+	EraCoverage,
 	NpmConfig,
 	NpmReport,
 	NpmRepresentativeResult,
@@ -128,18 +130,18 @@ async function checkLocalReleases(
 }
 
 function eraCoverage(
-	peer: string,
+	name: string,
 	era: string,
 	representatives: NpmRepresentativeResult[],
-): NpmReport[`coverage`][number] {
-	const coverage: NpmReport[`coverage`][number] = {
-		peer,
+	versionOf: (result: NpmRepresentativeResult) => string | undefined,
+): EraCoverage {
+	const coverage: EraCoverage = {
 		era,
 		representatives: [],
 	}
 	let lowest: string | undefined
 	for (const result of representatives) {
-		const version = result.peers[peer]?.version
+		const version = versionOf(result)
 		if (!version || !matches(version, era)) continue
 		coverage.representatives.push(result.path)
 		if (!lowest || semver.lt(version, lowest)) lowest = version
@@ -153,7 +155,7 @@ function eraCoverage(
 		? minimum.version
 		: `${minimum.major}.${minimum.minor}.${minimum.patch}`
 	if (!semver.eq(lowest, floor))
-		coverage.warning = `${peer} ${era} is covered by ${lowest}, but its lowest version ${floor} is not tested.`
+		coverage.warning = `${name} ${era} is covered by ${lowest}, but its lowest version ${floor} is not tested.`
 	return coverage
 }
 
@@ -200,8 +202,16 @@ async function runRepresentative(
 				directory,
 				stage,
 				manifest,
+				coverageOnly ? `coverage-only` : selection ? `test` : `check`,
 			)
 			result.peers = environment.peers
+			if (environment.node) {
+				result.node = { pin: environment.node.pin }
+				if (!matches(result.node.pin, manifest.engines!.node!))
+					result.warnings.push(
+						`Node ${result.node.pin} is outside declared support.`,
+					)
+			}
 			for (const peer of Object.keys(manifest.peerDependencies ?? {})) {
 				if (
 					!result.peers[peer] &&
@@ -225,16 +235,22 @@ async function runRepresentative(
 					!matches(result.peers[selection.peer]!.version, selection.range))
 			)
 				return result
-			const peers = Object.keys(config.suites).filter((peer) => {
-				const evidence = result.peers[peer]
-				if (!evidence) return false
-				if (plannedSuites !== undefined) return plannedSuites.includes(peer)
-				if (selection && `peer` in selection) return peer === selection.peer
-				if (selection && `representative` in selection) return true
-				return matches(evidence.version, manifest.peerDependencies![peer]!)
+			const suites = Object.keys(config.suites).filter((key) => {
+				const engineSuite = key === `engine:node`
+				const version = engineSuite
+					? result.node?.pin
+					: result.peers[key]?.version
+				if (!version) return false
+				if (plannedSuites !== undefined) return plannedSuites.includes(key)
+				if (selection)
+					return `representative` in selection || key === selection.peer
+				const range = engineSuite
+					? manifest.engines!.node!
+					: manifest.peerDependencies![key]!
+				return matches(version, range)
 			})
-			result.suites = peers.map((peer) => ({ peer, status: `not-run` }))
-			if (!peers.length) return result
+			result.suites = suites.map((peer) => ({ peer, status: `not-run` }))
+			if (!suites.length) return result
 			result.warnings.push(...checkCandidatePeers(environment, !!selection))
 			if (coverageOnly) {
 				result.status = `audited`
@@ -245,14 +261,30 @@ async function runRepresentative(
 				base,
 				manifest,
 				environment,
-				peers.map((peer) => config.suites[peer]!),
+				suites.map((key) => config.suites[key]!),
 			)
 			for (const suite of result.suites) {
 				try {
 					await verifyResolution(manifest, environment)
+					if (result.node) {
+						const probe = await command(
+							`node -p "process.versions.node"`,
+							stage,
+							environment.launcher,
+						)
+						const observed = probe.output.trim().split(/\r?\n/).at(-1)
+						if (probe.code !== 0 || !observed || !semver.valid(observed))
+							throw new Error(`Cannot identify Node runtime: ${probe.output}`)
+						result.node.observed = observed
+						if (observed !== result.node.pin)
+							throw new Error(
+								`Expected Node ${result.node.pin}, observed ${observed}.`,
+							)
+					}
 					const execution = await command(
 						config.suites[suite.peer]!.command,
 						stage,
+						environment.launcher,
 					)
 					await verifyResolution(manifest, environment)
 					suite.status =
@@ -308,8 +340,16 @@ async function run(
 			await readManifest(path.join(base, `package.json`)),
 		)
 		report.package = { name: manifest.name, version: manifest.version }
+		const runtimeEras = nodeEras(manifest.engines?.node)
 		validatePeerRanges(manifest.peerDependencies ?? {})
 		for (const peer of Object.keys(config.suites)) {
+			if (peer === `engine:node`) {
+				if (!runtimeEras.length)
+					throw new Error(
+						`Suite engine:node needs an engines.node declaration.`,
+					)
+				continue
+			}
 			if (!manifest.peerDependencies?.[peer])
 				throw new Error(`Suite ${peer} has no peerDependencies declaration.`)
 		}
@@ -320,7 +360,7 @@ async function run(
 				)
 		}
 		if (selection && `peer` in selection) {
-			if (!config.suites[selection.peer])
+			if (selection.peer === `engine:node` || !config.suites[selection.peer])
 				throw new Error(
 					`No relationship suite configured for ${selection.peer}.`,
 				)
@@ -381,12 +421,30 @@ async function run(
 				)),
 			)
 			for (const peer of Object.keys(config.suites)) {
+				if (peer === `engine:node`) continue
 				for (const era of eras(manifest.peerDependencies![peer]!)) {
-					const coverage = eraCoverage(peer, era, representatives)
-					report.coverage.push(coverage)
+					const coverage = eraCoverage(
+						peer,
+						era,
+						representatives,
+						(result) => result.peers[peer]?.version,
+					)
+					report.coverage.push({ peer, ...coverage })
 					if (!coverage.representatives.length)
 						report.errors.push(`No representative covers ${peer}: ${era}.`)
 				}
+			}
+			if (runtimeEras.length) {
+				report.engineCoverage = runtimeEras.map((era) => {
+					const coverage = eraCoverage(`node`, era, representatives, (result) =>
+						result.suites.length ? result.node?.pin : undefined,
+					)
+					if (!coverage.representatives.length)
+						report.errors.push(`No representative covers node: ${era}.`)
+					return { engine: `node`, ...coverage }
+				})
+				const retirements = await nodeRetirements(config, runtimeEras)
+				if (retirements.length) report.retirements = retirements
 			}
 		} else if (
 			!representatives.some(
@@ -462,6 +520,10 @@ export function formatNpmReport(report: NpmReport): string {
 	]
 	for (const result of report.representatives) {
 		lines.push(`${result.path}: ${result.status}`)
+		if (result.node)
+			lines.push(
+				`  Node ${result.node.pin} (pinned)${result.node.observed ? `, observed ${result.node.observed}` : ``}`,
+			)
 		for (const [peer, evidence] of Object.entries(result.peers)) {
 			lines.push(
 				`  ${peer}@${evidence.version}${evidence.source === `candidate` ? ` (conditional on publication)` : ` (installed)`}`,
@@ -474,12 +536,17 @@ export function formatNpmReport(report: NpmReport): string {
 		for (const warning of result.warnings) lines.push(`  Warning: ${warning}`)
 		if (result.error) lines.push(`  ${result.error}`)
 	}
-	for (const { warning } of report.coverage)
+	for (const warning of report.retirements ?? [])
+		lines.push(`Warning: ${warning}`)
+	for (const { warning } of [
+		...report.coverage,
+		...(report.engineCoverage ?? []),
+	])
 		if (warning) lines.push(`Warning: ${warning}`)
 	lines.push(`Support: ${report.support.status}`)
 	for (const change of report.support.changes)
 		lines.push(
-			`  ${change.peer}: ${change.previous ?? `(unrestricted)`} → ${change.current ?? `(unrestricted)`} (${change.reason})`,
+			`  ${change.engine ?? change.peer}: ${change.previous ?? `(unrestricted)`} → ${change.current ?? `(unrestricted)`} (${change.reason})`,
 		)
 	if (report.support.release)
 		lines.push(

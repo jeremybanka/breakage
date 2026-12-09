@@ -1,0 +1,6 @@
+node_modules/
+dist/
+artifacts/
+.cache/
+.breakage/
+test/compatibility/environments/*/test/

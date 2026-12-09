@@ -1,6 +1,6 @@
-# npm peer compatibility
+# npm compatibility environments
 
-Use `breakage npm` to test a packed package against the peer versions you declare. This is an optional npm-specific feature. The ordinary public check and its four adoption conditions remain the same; keep that check required alongside peer compatibility.
+Use `breakage npm` to test a packed package against the peer and Node versions you declare. This is an optional npm-specific feature. The ordinary public check and its four adoption conditions remain the same; keep that check required alongside peer compatibility.
 
 Consider an integration with `"atom.io": "^1 || ^2"`. Its current workspace tests may pass against an edited core, even if only the integration will ship. Representative environments let it prove compatibility with actual released versions. An explicitly registered candidate environment can additionally prove conditional compatibility with a core release your release plan identifies.
 
@@ -16,82 +16,131 @@ Older releases may have used moving shorthand. For the baseline comparison, regi
 
 After removing a peer requirement, you may retain its historical registration even if its directory has been deleted from the current checkout. Breakage still checks existing registered directories for workspace-source leaks. A broken directory link remains an error.
 
-## Start with released peers
+## Node runtime support
 
-In the integration package, create complete environments for the peer formulations you want to exercise. For example, `peer-environments/core-1/package.json`:
+Declare supported Node eras in the packed package's `engines.node`, for example `"^22.18 || ^24 || ^26"`. Each alternative must have an upper bound. A check against a previous release accepts historical open-ended ranges and applies the release policy when stable support narrows or a previously declared Node support range is removed.
 
-```json
-{
-	"name": "core-1-contracts",
-	"version": "1.0.0",
-	"private": true,
-	"type": "module",
-	"dependencies": { "atom.io": "1.12.0", "react": "19.0.0" }
+In every representative's `package.json`, pin Node using `"devEngines": { "runtime": { "name": "node", "version": "22.18.0" } }`. Each peer suite that executes under the pin exercises the runtime as well. Cover every peer era and every Node era independently. For a package with two peer eras and three Node eras, three environments can cover all five declarations. A pin above the floor produces an advisory on the Node era. A missing pin, a floating pin, or an uncovered era is a setup error.
+
+A package with no peer dependencies can configure a suite under the reserved key `engine:node`. The suite runs against the installed archive in each supported Node environment. For example:
+
+```ts
+suites: {
+	"engine:node": {
+		files: ["test/compatibility/contracts/runtime.test.ts"],
+		command: "vitest run test/compatibility/contracts/runtime.test.ts",
+	},
 }
 ```
 
+Breakage launches the representative's preparation, candidate installation, and suites with `mise exec node@<pin> -- …`. Install mise on workers and make the pinned Node versions available to it. Use commands that resolve Node through the provisioned PATH. A custom provisioner can supply `npm.nodeLauncher(version)`, returning an executable and its argument prefix as a string array. An empty prefix selects the worker's current PATH. Breakage probes Node in the staged suite environment immediately before each suite and fails setup on a mismatch. Breakage itself continues running on the coordinator's Node version.
+
+The coverage audit records the declared pin on each representative and the matching environments in `engineCoverage`. A Node-only audit reads the frozen inputs without provisioning Node. Mixed audits still perform frozen preparation to collect installed peer identities. Matrix plans containing Node pins and their receipts use format version 2. Verification checks the observed runtime against the planned pin. Peer-only plans retain format version 1. An engine-only representative outside declared support stays visible as a warning and has no required matrix execution.
+
+### Node retirement dates
+
+Optionally set `npm.nodeRetirement` to `{ leadDays, resolveEnd }`. The resolver receives one declared Node era and returns its UTC end-of-support date in `YYYY-MM-DD` form, or `undefined` when unknown. For a repository-owned snapshot of the Node release schedule, import `nodeReleaseSchedule` from `breakage/node-schedule` and use `resolveEnd: nodeReleaseSchedule(schedule)`. It selects the earliest end date among the release lines in the era. The repository controls when to refresh the snapshot. [Node release schedule](https://github.com/nodejs/Release/blob/main/schedule.json)
+
+Full checks and coverage audits report approaching or past retirement dates as advisories. Run `breakage npm retirements` in a scheduled job to check the calendar independently of installations and release history. It exits 1 when an era falls inside the lead time, 0 when none do, and 2 on configuration or schedule errors.
+
+## Start with released peers
+
+Suppose `@acme/ids` exports a Zod schema named `userId` and declares `"zod": "^3.25.76 || ^4"` in `peerDependencies`. Keep the consumer contract alongside your other tests and give each supported setup its own environment. Use `tests/` if that is your package's existing spelling. The paths are configurable.
+
+```text
+test/compatibility/
+  contracts/user-id.test.ts
+  environments/
+    zod-3/package.json
+    zod-3/package-lock.json
+    zod-4/package.json
+    zod-4/package-lock.json
+```
+
+This example uses Vitest. In `test/compatibility/environments/zod-3/package.json`, pin the peer and the runner:
+
+```json
+{
+	"name": "ids-zod-3",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"dependencies": { "zod": "3.25.76" },
+	"devDependencies": { "vitest": "4.0.18" }
+}
+```
+
+Create the second environment with its own name and exact Zod 4 pin. Generate and commit each environment's lockfile. If the package also declares `engines.node`, add its exact runtime pin to each environment as shown in [Node runtime support](#node-runtime-support) and choose a runner that supports that Node version.
+
 Pin every dependency in an environment manifest to an exact version: `"host": "1.0.0"` and `"host": "2.1.4"` are valid; `"host": "^1"` and `"host": "^1 || ^2"` are setup errors. This applies to all entries in `dependencies`, `devDependencies`, `optionalDependencies`, and `peerDependencies`, including test runners and helpers. Exact prerelease and build versions are allowed. Ranges, wildcards, tags, aliases, workspace protocols, and file or URL specifiers are rejected before installation. The integration's own `peerDependencies` still express its supported eras with ranges. Enroll coordinated local releases through `breakage.candidates`; their resolved intended versions supply the exact identities, and any accompanying dependency pins must match those versions.
 
-Choose real published versions appropriate for your package. Install once and commit this directory's manifest and lock file. Add any test runner and helpers it needs to its own development dependencies with exact pins. Give each additional formulation its own directory and lock file. Every required peer of the integration must be present; several coupled peers share one environment. Include all intended representatives in the glob, including multiple representatives of the same era.
+Choose published versions appropriate for your package and pin any helpers the contract needs. Give each additional formulation its own directory and lock file. Every required peer of the integration must be present; several coupled peers share one environment. Include all intended representatives in the glob, including multiple representatives of the same era.
 
 Ignore the disposable execution directories in your repository:
 
 ```gitignore
-peer-environments/*/test/
+test/compatibility/environments/*/test/
 node_modules/
 artifacts/
 ```
 
 Build and pack the integration before checking. `npm pack --ignore-scripts --pack-destination artifacts` creates an archive with a versioned filename; configure `artifact` to that file or have your build copy it to a stable path. Breakage checks the installed archive's name, version, and peer declarations against the current manifest. Repository preparation owns making the archive current, including generated files and runtime version constants.
 
-Write current contracts that import the package and its peers by consumer package names. Keep fixtures and explicit runner configuration under the package directory. The command runs in `peer-environments/<name>/test/`, with those selected paths copied intact. Avoid source aliases, workspace-relative imports, and runner configurations that walk back to workspace source. A Node test runner contract might look like:
+Write `test/compatibility/contracts/user-id.test.ts` the way a consumer uses your package. Here the consumer builds a schema with its installed Zod and embeds the schema exported by the packed package:
 
 ```ts
-import { test } from "node:test"
-import { strict as assert } from "node:assert"
-import { createIntegration } from "my-integration"
-import { createStore } from "atom.io"
+import { expect, test } from "vitest"
+import { z } from "zod"
+import { userId } from "@acme/ids"
 
-test("the integration uses a consumer's store", () => {
-	const store = createStore()
-	const integration = createIntegration(store)
-	assert.equal(integration.store, store)
+test("a consumer can use userId in its own schema", () => {
+	const User = z.object({ id: userId })
+	expect(User.parse({ id: "usr_123" })).toEqual({ id: "usr_123" })
+	expect(User.safeParse({ id: "invalid" }).success).toBe(false)
 })
 ```
+
+Your regular Vitest run can discover this same file through its `.test.ts` name. Keep the authored contracts in normal test discovery and exclude the environment directories so a watcher skips the temporary copies. In the package's regular Vitest configuration, preserve the runner's default exclusions:
+
+```ts
+import { configDefaults, defineConfig } from "vitest/config"
+
+export default defineConfig({
+	test: {
+		exclude: [...configDefaults.exclude, "test/compatibility/environments/**"],
+	},
+})
+```
+
+Breakage stages the suite's `files` under each representative's disposable `test/` directory, preserving their package-relative paths, and runs its `command` there. Import packages through their consumer names. Include fixtures, helpers, and any explicit runner configuration among the staged files. Workspace source aliases can cause the runner to bypass the packed artifact. A Node script, `node --test`, or another runner can use the same suite configuration.
 
 Use your actual public API and meaningful assertions. A suite must fail when no tests execute. Exit 1 denotes assertions failing; other nonzero exits denote setup failure. If your runner reports infrastructure errors as 1 too, wrap it to distinguish setup from assertions. Breakage separately classifies failures in preparation, artifact installation, coverage, and resolution as setup failures.
 
 Create `breakage.config.ts`:
 
 ```ts
-import type { NpmConfig } from "breakage"
+import { defineConfig } from "breakage"
 
-export default {
+export default defineConfig({
 	npm: {
-		artifact: "artifacts/integration.tgz",
-		representatives: "peer-environments/*",
+		artifact: "artifacts/acme-ids.tgz",
+		representatives: "test/compatibility/environments/*",
 		lockfile: "package-lock.json",
 		prepareCommand: "npm ci --ignore-scripts --workspaces=false",
 		suites: {
-			"atom.io": {
-				files: ["contracts/core/**/*.ts", "fixtures/**/*"],
-				command: "node --test contracts/core/*.test.ts",
+			zod: {
+				files: ["test/compatibility/contracts/user-id.test.ts"],
+				command: "vitest run test/compatibility/contracts/user-id.test.ts",
 			},
 		},
-		localPeers: {
-			"atom.io": {
-				directory: "../atom.io",
-				artifact: "../atom.io/artifacts/core.tgz",
-			},
-		},
-		baseline: { tagPattern: "refs/tags/my-integration@" },
-	} satisfies NpmConfig,
-}
+		baseline: { tagPattern: "refs/tags/@acme/ids@" },
+	},
+})
 ```
 
-Every file glob must select at least one regular file. Remove the fixture glob if you have no fixtures. `packageDirectory` defaults to the config file's directory; all npm paths resolve from that package directory. Glob discovery uses paths as labels and installed versions as evidence. Register local peer directories in `localPeers`; each declared local peer must have a suite, and its planned upcoming releases must be supported and exercised by a coordinated representative. External peer suites are an explicit opt-in. No matrix is inferred from registry metadata.
+Every file glob must select at least one regular file. `packageDirectory` defaults to the config file's directory; all npm paths resolve from that package directory. Glob discovery uses paths as labels and installed versions as evidence. Register local peer directories in `localPeers`; each declared local peer must have a suite, and its planned upcoming releases must be supported and exercised by a coordinated representative. External peer suites are an explicit opt-in. No matrix is inferred from registry metadata.
 
-The previous manifest comes from the newest matching release tag on `origin`. Configure `baseline: { tagPattern: "refs/tags/my-integration@" }` before the first publication and retain it afterward; a successful lookup with no matching semantic-version release tags reports `first-release`, and subsequent runs automatically compare against the newest matching release. `baseline: {}` searches all release tags, so use a package-specific pattern in a monorepo. The configured Git history is authoritative: publish release tags to `origin` alongside packages. Authentication, network, malformed-data, fetch, and manifest failures are setup errors. An existing core `baselineFile` may pin a fetched release; a missing or invalid snapshot remains a setup error.
+The previous manifest comes from the newest matching release tag on `origin`. Configure `baseline: { tagPattern: "refs/tags/@acme/ids@" }` before the first publication and retain it afterward; a successful lookup with no matching semantic-version release tags reports `first-release`, and subsequent runs automatically compare against the newest matching release. `baseline: {}` searches all release tags, so use a package-specific pattern in a monorepo. The configured Git history is authoritative: publish release tags to `origin` alongside packages. Authentication, network, malformed-data, fetch, and manifest failures are setup errors. An existing core `baselineFile` may pin a fetched release; a missing or invalid snapshot remains a setup error.
 
 `baseline: { firstRelease: true }` has been removed and produces a configuration error. Replace it with a package-specific `tagPattern` or `{}`; no configuration edit is needed when the first release appears.
 
@@ -100,8 +149,8 @@ Run the package check or a focused test:
 ```sh
 breakage npm check
 breakage npm check --coverage-only
-breakage npm test atom.io 1
-breakage npm test --representative peer-environments/core-1
+breakage npm test zod 3
+breakage npm test --representative test/compatibility/environments/zod-3
 breakage npm check --config ./breakage.config.ts --json
 ```
 
@@ -169,13 +218,13 @@ export default defineConfig({
 	},
 	npm: {
 		artifact: "artifacts/integration.tgz",
-		representatives: "peer-environments/*",
+		representatives: "test/compatibility/environments/*",
 		lockfile: "package-lock.json",
 		prepareCommand: "npm ci --ignore-scripts --workspaces=false",
 		suites: {
 			"atom.io": {
-				files: ["contracts/core/**/*.ts"],
-				command: "node --test contracts/core/*.test.ts",
+				files: ["test/compatibility/contracts/core.test.ts"],
+				command: "vitest run test/compatibility/contracts/core.test.ts",
 			},
 		},
 		baseline: { tagPattern: "refs/tags/my-integration@" },
@@ -250,7 +299,7 @@ breakage npm verify --plan .breakage/npm-plan/plan.json --receipts '.breakage/re
 
 `plan` writes `plan.json` and content-addressed archives into the bundle directory, defaulting to `.breakage/npm-plan`. `--root` changes the checkout root for all three commands; config, output, plan, and receipt paths resolve from it. Quoting the receipt glob lets Breakage collect all matching files, including duplicates from different runners. Empty discovery, uncovered eras, unapproved support changes, and preparation failures are errors. A failed re-plan removes the previous `plan.json` in that output directory. After cancellation, discard the incomplete bundle and inspect/remove its `.lock` directory before retrying.
 
-The plan has `formatVersion: 1`, a fresh run identity, source commit, configuration and input fingerprints, release evidence, coverage/support audits, expected environments/suites/peer identities, and archive SHA-256 digests. Its `id` binds the complete payload. Execution consumes the bundled archives directly; workers do not repack or restore archives over workspace outputs. Each receipt has `formatVersion: 1`, `planId`, environment `id`, `exitCode`, and a report or setup error. Environment IDs remain stable for a config/representative path, while plan IDs change on every planning run.
+The plan has a format version, a fresh run identity, source commit, configuration and input fingerprints, release evidence, coverage/support audits, expected environments/suites/peer identities, and archive SHA-256 digests. Its `id` binds the complete payload. Execution consumes the bundled archives directly; workers do not repack or restore archives over workspace outputs. Each receipt has the matching format version, `planId`, environment `id`, `exitCode`, and a report or setup error. Environment IDs remain stable for a config/representative path, while plan IDs change on every planning run.
 
 Execution rechecks the source, configuration, representative discovery, contract/manifests/lockfile inputs, release evidence, and archive digests before and after running the shared npm test engine with exactly the planned suites. A representative can contain a peer outside its declared support range while covering another peer; matrix execution omits that unsupported relationship's suite, matching the audit. Full peer identity and configuration validation still apply. Explicit `npm test --representative` exploration continues to run every configured suite whose peer is present. A valid plan produces a failure receipt on ordinary setup or compatibility failure. An invalid/unreadable plan or killed process may produce no receipt; that cannot satisfy verification. Assertions retain exit 1, setup failures exit 2, and successful execution exits 0. Planning and aggregate verification return 0 on success and 2 on any failure.
 
