@@ -40,7 +40,7 @@
 		"cspell": "10.7.0",
 		"dprint": "0.66.3",
 		"dprint-plugin-yaml": "0.6.0",
-		"knip": "6.53.0",
+		"knip": "6.54.0",
 		"turbo": "2.11.14",
 		"typescript": "7.0.2",
 		"vite-plus": "catalog:"
