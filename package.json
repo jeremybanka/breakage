@@ -34,7 +34,7 @@
 		"@dprint/markdown": "0.31.1",
 		"@dprint/oxc": "0.55.0",
 		"@dprint/toml": "0.11.3",
-		"@types/node": "26.6.11",
+		"@types/node": "26.6.12",
 		"breakage": "workspace:*",
 		"breakage-supervisor": "npm:breakage@0.8.2",
 		"cspell": "10.7.0",
