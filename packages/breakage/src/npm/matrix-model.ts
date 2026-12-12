@@ -46,6 +46,7 @@ const reportSchema = type({
 		peer: `string`,
 		era: `string`,
 		representatives: `string[]`,
+		"warning?": `string`,
 	}).array(),
 	support: {
 		status: `'unchanged' | 'breaking-release' | 'end-of-support' | 'first-release' | 'not-checked' | 'setup-error'`,
@@ -127,6 +128,7 @@ export type NpmReceipt = typeof npmReceiptSchema.infer
 export type NpmVerification = {
 	exitCode: 0 | 1 | 2
 	errors: string[]
+	warnings?: string[]
 	environments: number
 }
 
@@ -300,10 +302,14 @@ export function verifyNpmReceipts(
 	receipts: readonly unknown[],
 ): NpmVerification {
 	const errors: string[] = []
+	const warnings: string[] = []
 	let environments = 0
 	try {
 		const plan = validateNpmPlan(value)
 		environments = plan.environments.length
+		for (const pkg of plan.packages)
+			for (const { warning } of pkg.audit.coverage)
+				if (warning) warnings.push(`${pkg.name}: ${warning}`)
 		const parsed = receipts.map((r, i) => {
 			try {
 				return npmReceiptSchema.assert(r)
@@ -391,5 +397,10 @@ export function verifyNpmReceipts(
 	} catch (error) {
 		errors.push(error instanceof Error ? error.message : String(error))
 	}
-	return { exitCode: errors.length ? 2 : 0, errors, environments }
+	return {
+		exitCode: errors.length ? 2 : 0,
+		errors,
+		environments,
+		...(warnings.length ? { warnings } : {}),
+	}
 }

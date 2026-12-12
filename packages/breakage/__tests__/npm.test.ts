@@ -4,7 +4,7 @@ import path from "node:path"
 
 import { afterEach, describe, expect, it } from "bun:test"
 
-import { npmCheck, npmTest } from "../src/npm/check.ts"
+import { formatNpmReport, npmCheck, npmTest } from "../src/npm/check.ts"
 import { includesRange } from "../src/npm/release.ts"
 import type { NpmFixture } from "../tests/public/npm-fixture.ts"
 import { assertStagesRemoved, npmFixture } from "../tests/public/npm-fixture.ts"
@@ -20,6 +20,38 @@ function setup(): NpmFixture {
 }
 
 describe(`npm release compatibility`, () => {
+	it(`warns once per covered era missing its floor in checks and audits`, async () => {
+		const f = setup()
+		f.update(`package.json`, {
+			peerDependencies: { host: `^1.9 || ^2.0.0-rc.1 || 3.0.0-rc.1` },
+		})
+		f.config.artifact = f.pack(`.`)
+		f.representative(`one-latest`, `1.9.20`)
+		f.representative(`one-earlier`, `1.9.3`)
+		f.representative(`two`, `2.0.0+build`)
+		f.representative(`preview`, `3.0.0-rc.1`)
+		const warning = `host ^1.9 is covered by 1.9.3, but its lowest version 1.9.0 is not tested.`
+		for (const coverageOnly of [false, true]) {
+			const result = await npmCheck(f.config, {
+				baseDirectory: f.directory,
+				coverageOnly,
+			})
+			expect(result.exitCode, JSON.stringify(result)).toBe(0)
+			expect(result.coverage.map((era) => era.warning)).toEqual([
+				warning,
+				undefined,
+				undefined,
+			])
+			expect(formatNpmReport(result)).toContain(`Warning: ${warning}`)
+		}
+		f.representative(`one-floor`, `1.9.0`)
+		const result = await npmCheck(f.config, {
+			baseDirectory: f.directory,
+			coverageOnly: true,
+		})
+		expect(result.exitCode, JSON.stringify(result)).toBe(0)
+		expect(result.coverage.every((era) => !era.warning)).toBe(true)
+	}, 45_000)
 	it(`runs all matching released formulations in place and shares real peer instances`, async () => {
 		const f = setup()
 		f.representative(`one`, `1.0.0`)
