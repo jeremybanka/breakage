@@ -1,0 +1,9 @@
+{
+	"name": "node-engine-fixture",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"main": "dist/index.js",
+	"files": ["dist"],
+	"engines": { "node": "^26" }
+}

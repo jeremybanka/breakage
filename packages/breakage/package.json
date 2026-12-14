@@ -20,6 +20,10 @@
 			"types": "./dist/breakage.d.ts",
 			"default": "./dist/breakage.js"
 		},
+		"./node-schedule": {
+			"types": "./dist/node-schedule.d.ts",
+			"default": "./dist/node-schedule.js"
+		},
 		"./*": "./*"
 	},
 	"main": "dist/breakage.js",

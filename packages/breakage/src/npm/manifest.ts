@@ -6,6 +6,8 @@ export type Manifest = {
 	name: string
 	version: string
 	type?: string
+	engines?: { node?: string }
+	devEngines?: { runtime?: unknown }
 	dependencies?: Record<string, string>
 	optionalDependencies?: Record<string, string>
 	devDependencies?: Record<string, string>
@@ -32,6 +34,13 @@ export function parseManifest(value: unknown, label: string): Manifest {
 	) {
 		throw new Error(`Invalid package identity in ${label}.`)
 	}
+	if (
+		value.engines !== undefined &&
+		(!record(value.engines) ||
+			(value.engines.node !== undefined &&
+				typeof value.engines.node !== `string`))
+	)
+		throw new Error(`Invalid engines.node in ${label}.`)
 	if (
 		value.peerDependenciesMeta !== undefined &&
 		(!record(value.peerDependenciesMeta) ||
@@ -114,6 +123,16 @@ export async function normalizeWorkspacePeers(
 		}),
 	)
 	return { ...manifest, peerDependencies: Object.fromEntries(entries) }
+}
+
+export function isExactVersion(value: unknown): value is string {
+	if (typeof value !== `string`) return false
+	const version = semver.parse(value)
+	return (
+		!!version &&
+		value ===
+			`${version.version}${version.build.length ? `+${version.build.join(`.`)}` : ``}`
+	)
 }
 
 export function eras(range: string): string[] {

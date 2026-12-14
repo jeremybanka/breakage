@@ -73,7 +73,7 @@ Configure a directory glob. Inspect each representative's installed peer version
 Example:
 
 ```text
-representatives: "peer-environments/*"
+representatives: "test/compatibility/environments/*"
 react-modern/package.json + node_modules
 → installed React 19.4.1 covers declared ^19
 Stale or inconsistent installed state → setup error

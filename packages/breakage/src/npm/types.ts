@@ -1,7 +1,9 @@
 import type { VersionDelta } from "../release.ts"
 
-export type SupportChange = {
-	peer: string
+export type SupportChange = (
+	| { peer: string; engine?: never }
+	| { engine: `node`; peer?: never }
+) & {
 	reason: `narrowed-range` | `required-peer`
 	previous: string | null
 	current: string | null
@@ -35,10 +37,17 @@ export type NpmRepresentativeResult = {
 		| `skipped`
 		| `compatibility-failure`
 		| `setup-error`
+	node?: { pin: string; observed?: string }
 	peers: Record<string, NpmPeerEvidence>
 	suites: NpmSuiteResult[]
 	warnings: string[]
 	error?: string
+}
+
+export type EraCoverage = {
+	era: string
+	representatives: string[]
+	warning?: string
 }
 
 export type NpmReport = {
@@ -46,12 +55,9 @@ export type NpmReport = {
 	mode: `check` | `coverage-only` | `test`
 	exitCode: 0 | 1 | 2
 	representatives: NpmRepresentativeResult[]
-	coverage: {
-		peer: string
-		era: string
-		representatives: string[]
-		warning?: string
-	}[]
+	coverage: (EraCoverage & { peer: string })[]
+	engineCoverage?: (EraCoverage & { engine: `node` })[]
+	retirements?: string[]
 	support: {
 		status:
 			| `unchanged`
