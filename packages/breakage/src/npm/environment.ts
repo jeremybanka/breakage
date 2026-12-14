@@ -247,7 +247,7 @@ export async function prepareEnvironment(
 	stage: string,
 	packageManifest: Manifest,
 	mode: NpmReport[`mode`],
-): Promise<Environment> {
+): Promise<Environment | { retired: true; node: { pin: string } }> {
 	const peerNames = Object.keys(packageManifest.peerDependencies ?? {})
 	const filename = path.join(directory, `package.json`)
 	const lockfile = path.join(directory, config.lockfile)
@@ -262,19 +262,17 @@ export async function prepareEnvironment(
 	}
 	const inputs = await Promise.all([readFile(filename), readFile(lockfile)])
 	const manifest = await readManifest(filename)
-	const node =
-		packageManifest.engines?.node === undefined
-			? undefined
-			: { pin: nodePin(manifest) }
+	const declarations = representativeDeclarations(manifest)
+	const range = packageManifest.engines?.node
+	const node = range === undefined ? undefined : { pin: nodePin(manifest) }
+	// A retired runtime cannot supply evidence for any peer, even one still in range.
+	if (node && mode !== `test` && !matches(node.pin, range!))
+		return { retired: true, node }
 	// A Node-only audit needs the authored pin and frozen inputs, without running the runtime.
 	const skipPreparation =
-		node !== undefined &&
-		!peerNames.length &&
-		(mode === `coverage-only` ||
-			(mode === `check` && !matches(node.pin, packageManifest.engines!.node!)))
+		node !== undefined && !peerNames.length && mode === `coverage-only`
 	const launcher =
 		node && !skipPreparation ? nodeCommandLauncher(config, node.pin) : undefined
-	const declarations = representativeDeclarations(manifest)
 	const candidates: Environment[`candidates`] = {}
 	for (const peer of manifest.breakage?.candidates ?? []) {
 		if (!peerNames.includes(peer))

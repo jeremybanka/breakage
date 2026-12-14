@@ -12,7 +12,7 @@ export async function command(
 	commandLine: string,
 	cwd: string,
 	launcher?: CommandLauncher,
-): Promise<CommandResult> {
+): Promise<CommandResult & { stdout: string }> {
 	if (typeof commandLine !== `string` || !commandLine.trim())
 		throw new Error(`Commands must be nonempty shell strings.`)
 	return await new Promise((resolve, reject) => {
@@ -41,16 +41,22 @@ export async function command(
 				stdio: [`ignore`, `pipe`, `pipe`],
 			},
 		)
+		// Keep machine-readable stdout separate from the combined diagnostics.
 		let output = ``
-		const collect = (chunk: Buffer): void => {
-			// Bound diagnostics without interrupting a command that emits lots of output.
-			output = (output + chunk.toString()).slice(-1_000_000)
-		}
-		child.stdout.on(`data`, collect)
-		child.stderr.on(`data`, collect)
+		let stdout = ``
+		const append = (previous: string, chunk: string) =>
+			(previous + chunk).slice(-1_000_000)
+		child.stdout.on(`data`, (chunk: Buffer) => {
+			const text = chunk.toString()
+			stdout = append(stdout, text)
+			output = append(output, text)
+		})
+		child.stderr.on(`data`, (chunk: Buffer) => {
+			output = append(output, chunk.toString())
+		})
 		child.on(`error`, reject)
 		child.on(`close`, (code, signal) =>
-			resolve({ code: signal ? 2 : (code ?? 2), output }),
+			resolve({ code: signal ? 2 : (code ?? 2), output, stdout }),
 		)
 	})
 }

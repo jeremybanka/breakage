@@ -204,7 +204,6 @@ async function runRepresentative(
 				manifest,
 				coverageOnly ? `coverage-only` : selection ? `test` : `check`,
 			)
-			result.peers = environment.peers
 			if (environment.node) {
 				result.node = { pin: environment.node.pin }
 				if (!matches(result.node.pin, manifest.engines!.node!))
@@ -212,6 +211,8 @@ async function runRepresentative(
 						`Node ${result.node.pin} is outside declared support.`,
 					)
 			}
+			if (`retired` in environment) return result
+			result.peers = environment.peers
 			for (const peer of Object.keys(manifest.peerDependencies ?? {})) {
 				if (
 					!result.peers[peer] &&
@@ -272,7 +273,7 @@ async function runRepresentative(
 							stage,
 							environment.launcher,
 						)
-						const observed = probe.output.trim().split(/\r?\n/).at(-1)
+						const observed = probe.stdout.trim().split(/\r?\n/).at(-1)
 						if (probe.code !== 0 || !observed || !semver.valid(observed))
 							throw new Error(`Cannot identify Node runtime: ${probe.output}`)
 						result.node.observed = observed

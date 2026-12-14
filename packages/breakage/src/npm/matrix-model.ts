@@ -199,7 +199,7 @@ function sameNames(
 	)
 }
 
-/** A retired engine-only representative remains visible in the audit but has no suite to dispatch. */
+/** A representative on a retired runtime remains visible in the audit but has no suite to dispatch. */
 export function retiredNodeEnvironment(
 	report: NpmReport,
 	result: NpmRepresentativeResult,

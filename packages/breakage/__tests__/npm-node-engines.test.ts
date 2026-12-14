@@ -157,6 +157,89 @@ it("covers peer and Node eras independently with ordinary peer suites", async ()
 	).toEqual([["host"], ["host"]])
 }, 30_000)
 
+it("excludes retired Node pins from peer checks and coverage while allowing focused tests", async () => {
+	f = npmFixture(undefined, (fixture) =>
+		fixture.update("package.json", { engines: { node: `^${major}` } }),
+	)
+	const retired = "environments/released-1"
+	pin(retired, "18.0.0")
+	pin("environments/released-2", installed)
+	const options = { baseDirectory: f.directory }
+	const launches: string[] = []
+	f.config.nodeLauncher = (version) => {
+		launches.push(version)
+		return []
+	}
+	const audit = await npmCheck(f.config, { ...options, coverageOnly: true })
+	expect(launches).toEqual([installed])
+	expect(audit.exitCode).toBe(2)
+	expect(audit.errors).toContain("No representative covers host: ^1.")
+	expect(audit.coverage[0]?.representatives).toEqual([])
+
+	const active = "environments/released-current"
+	f.copy(retired, active)
+	pin(active, installed)
+	const report = await npmCheck(f.config, options)
+	expect(report.exitCode, JSON.stringify(report)).toBe(0)
+	expect(report.coverage[0]?.representatives).toEqual([active])
+	expect(report.representatives[0]).toMatchObject({
+		status: "skipped",
+		node: { pin: "18.0.0" },
+		suites: [],
+		warnings: ["Node 18.0.0 is outside declared support."],
+	})
+	expect(launches).not.toContain("18.0.0")
+
+	git(f.directory, "add", ".")
+	git(f.directory, "commit", "-m", "Retire Node 18")
+	const location = { rootDirectory: f.directory }
+	const plan = await npmPlan(
+		{
+			configs: "breakage.config.ts",
+			prepare: ({ archives }) => {
+				for (const archive of archives) f.pack(archive.directory)
+			},
+		},
+		location,
+	)
+	expect(plan.environments.map((env) => env.representative)).toEqual([
+		"environments/released-2",
+		active,
+	])
+	const receipts = await Promise.all(
+		plan.environments.map((env) => npmExecute(plan, env.id, location)),
+	)
+	const verification = await npmVerify(plan, receipts, location)
+	expect(verification.exitCode, JSON.stringify(verification)).toBe(0)
+	expect(verification.warnings?.join()).toContain(
+		`${retired}: Node 18.0.0 is outside declared support.`,
+	)
+
+	// An explicit request still provisions the retired pin and checks its identity.
+	f.config.prepareCommand += " --force"
+	const focused = await npmTest(f.config, { representative: retired }, options)
+	expect(launches.at(-1)).toBe("18.0.0")
+	expect(focused.representatives[0]?.suites[0]?.output).toContain(
+		`Expected Node 18.0.0, observed ${installed}`,
+	)
+}, 30_000)
+
+it("reads the Node probe from stdout even when the launcher logs to stderr on exit", async () => {
+	f = npmFixture(project)
+	pin("test/compatibility/environments/node", installed)
+	f.config.nodeLauncher = () => ["node", path.join(f.directory, "launcher.ts")]
+	const report = await npmTest(
+		f.config,
+		{ representative: "test/compatibility/environments/node" },
+		{ baseDirectory: f.directory },
+	)
+	expect(report.exitCode, JSON.stringify(report)).toBe(0)
+	expect(report.representatives[0]?.node?.observed).toBe(installed)
+	expect(report.representatives[0]?.suites[0]?.output).toContain(
+		"Launcher cleanup complete",
+	)
+}, 30_000)
+
 it("validates bounded alternatives, exact runtime pins, support changes and schedule dates", async () => {
 	expect(() => nodeEras("^22 || >=24")).toThrow("Unbounded")
 	expect(() => nodeEras("*")).toThrow("Unbounded")

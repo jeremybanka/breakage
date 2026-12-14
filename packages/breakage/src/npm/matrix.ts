@@ -498,7 +498,7 @@ async function validateWorkspace(plan: NpmPlan, options: NpmMatrixLocation) {
 		if (eras.length) {
 			for (const result of pkg.audit.representatives) {
 				const authored = await readManifest(
-					await contained(base, path.join(result.path, `package.json`)),
+					await contained(base, path.posix.join(result.path, `package.json`)),
 				)
 				requireMatrix(
 					result.node?.pin === nodePin(authored),
