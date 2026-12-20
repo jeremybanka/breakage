@@ -32,10 +32,10 @@ afterEach(() => {
 	for (const copy of copies.splice(0))
 		rmSync(copy, { recursive: true, force: true })
 })
-function fixture(broken = false): NpmFixture {
+function fixture({ broken = false, current = `2.0.0` } = {}): NpmFixture {
 	const f = (project = npmFixture())
 	f.representative(`oldest`, `1.0.0`)
-	f.representative(`current`, `2.0.0`)
+	f.representative(`current`, current)
 	if (broken) {
 		f.copy(`src/broken.ts`, `src/index.ts`)
 		f.build(`.`)
@@ -67,7 +67,8 @@ function cliWithEnvironment(
 const planFile = `.breakage/npm-plan/plan.json`
 
 it(`prepares each archive once and verifies executions relocated to another checkout`, async () => {
-	const f = fixture()
+	const f = fixture({ current: `2.1.0` })
+	const warning = `host ^2 is covered by 2.1.0, but its lowest version 2.0.0 is not tested.`
 	let preparations = 0
 	const plan = await npmPlan(
 		{
@@ -88,11 +89,12 @@ it(`prepares each archive once and verifies executions relocated to another chec
 	)
 	expect(preparations).toBe(1)
 	expect(npmMatrix(plan).include.map((e) => e.label)).toEqual([
-		`host 2.0.0`,
+		`host 2.1.0`,
 		`host 1.0.0`,
 	])
 	expect(JSON.stringify(plan)).not.toContain(f.directory)
 	expect(JSON.parse(f.read(planFile))).toEqual(plan)
+	expect(plan.packages[0]!.audit.coverage[1]!.warning).toBe(warning)
 	const runner = mkdtempSync(path.join(tmpdir(), `breakage-matrix-runner-`))
 	copies.push(runner)
 	cpSync(f.directory, runner, { recursive: true })
@@ -107,7 +109,12 @@ it(`prepares each archive once and verifies executions relocated to another chec
 	expect(preparations).toBe(1)
 	expect(
 		await npmVerify(plan, receipts.reverse(), { rootDirectory: f.directory }),
-	).toEqual({ exitCode: 0, errors: [], environments: 2 })
+	).toEqual({
+		exitCode: 0,
+		errors: [],
+		environments: 2,
+		warnings: [`integration: ${warning}`],
+	})
 	for (const receipt of receipts)
 		f.write(`.breakage/receipts/${receipt.id}.json`, receipt)
 	const verified = cli(
@@ -120,6 +127,7 @@ it(`prepares each archive once and verifies executions relocated to another chec
 	)
 	expect(verified.status, verified.stdout + verified.stderr).toBe(0)
 	expect(verified.stdout).toContain(`all 2 planned environments`)
+	expect(verified.stderr).toContain(`Warning: integration: ${warning}`)
 	const changedConfig = cliWithEnvironment(
 		runner,
 		{ BREAKAGE_MATRIX_COMMAND: `node --version` },
@@ -185,7 +193,7 @@ it(`prepares each archive once and verifies executions relocated to another chec
 }, 60_000)
 
 it(`exposes the full plan/execute/verify CLI with clean JSON output and durable failure receipts`, () => {
-	const f = fixture(true)
+	const f = fixture({ broken: true })
 	const planned = cli(
 		path.dirname(f.directory),
 		`plan`,

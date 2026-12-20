@@ -46,7 +46,12 @@ export type NpmReport = {
 	mode: `check` | `coverage-only` | `test`
 	exitCode: 0 | 1 | 2
 	representatives: NpmRepresentativeResult[]
-	coverage: { peer: string; era: string; representatives: string[] }[]
+	coverage: {
+		peer: string
+		era: string
+		representatives: string[]
+		warning?: string
+	}[]
 	support: {
 		status:
 			| `unchanged`

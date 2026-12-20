@@ -156,6 +156,8 @@ export async function runNpmMatrixCli(
 				),
 			)
 		const result = await npmVerify(value, receipts, location)
+		for (const warning of result.warnings ?? [])
+			process.stderr.write(`Warning: ${warning}\n`)
 		if (result.errors.length)
 			process.stderr.write(`${result.errors.join(`\n`)}\n`)
 		else
