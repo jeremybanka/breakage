@@ -1,4 +1,5 @@
 import path from "node:path"
+import semver from "semver"
 
 import {
 	resolveReleaseDelta,
@@ -124,6 +125,36 @@ async function checkLocalReleases(
 		}),
 	)
 	return findings.flat()
+}
+
+function eraCoverage(
+	peer: string,
+	era: string,
+	representatives: NpmRepresentativeResult[],
+): NpmReport[`coverage`][number] {
+	const coverage: NpmReport[`coverage`][number] = {
+		peer,
+		era,
+		representatives: [],
+	}
+	let lowest: string | undefined
+	for (const result of representatives) {
+		const version = result.peers[peer]?.version
+		if (!version || !matches(version, era)) continue
+		coverage.representatives.push(result.path)
+		if (!lowest || semver.lt(version, lowest)) lowest = version
+	}
+	if (!lowest) return coverage
+
+	const minimum = semver.minVersion(era)
+	if (!minimum) return coverage
+	// Only exact preview eras can be represented by a prerelease.
+	const floor = matches(minimum.version, era)
+		? minimum.version
+		: `${minimum.major}.${minimum.minor}.${minimum.patch}`
+	if (!semver.eq(lowest, floor))
+		coverage.warning = `${peer} ${era} is covered by ${lowest}, but its lowest version ${floor} is not tested.`
+	return coverage
 }
 
 async function runRepresentative(
@@ -351,15 +382,9 @@ async function run(
 			)
 			for (const peer of Object.keys(config.suites)) {
 				for (const era of eras(manifest.peerDependencies![peer]!)) {
-					const matching = representatives
-						.filter(
-							(representative) =>
-								representative.peers[peer] &&
-								matches(representative.peers[peer]!.version, era),
-						)
-						.map((representative) => representative.path)
-					report.coverage.push({ peer, era, representatives: matching })
-					if (!matching.length)
+					const coverage = eraCoverage(peer, era, representatives)
+					report.coverage.push(coverage)
+					if (!coverage.representatives.length)
 						report.errors.push(`No representative covers ${peer}: ${era}.`)
 				}
 			}
@@ -449,6 +474,8 @@ export function formatNpmReport(report: NpmReport): string {
 		for (const warning of result.warnings) lines.push(`  Warning: ${warning}`)
 		if (result.error) lines.push(`  ${result.error}`)
 	}
+	for (const { warning } of report.coverage)
+		if (warning) lines.push(`Warning: ${warning}`)
 	lines.push(`Support: ${report.support.status}`)
 	for (const change of report.support.changes)
 		lines.push(
