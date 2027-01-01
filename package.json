@@ -41,7 +41,7 @@
 		"dprint": "0.67.2",
 		"dprint-plugin-yaml": "0.6.0",
 		"knip": "6.59.0",
-		"turbo": "2.11.18",
+		"turbo": "2.11.19",
 		"typescript": "7.1.2",
 		"vite-plus": "catalog:"
 	},
